@@ -14,6 +14,7 @@ android {
         version = release(36)
     }
 
+
     defaultConfig {
         minSdk = 24
 
@@ -72,6 +73,8 @@ dependencies {
     implementation(project(":core:common"))
     api(project(":core:network:telegram"))
     testImplementation(project(":core:network:telegram"))
+
+
 
 
 

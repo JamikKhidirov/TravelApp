@@ -15,6 +15,11 @@ android {
         version = release(36)
     }
 
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
+
 
     // 1. Создаем конфиг для подписи
     signingConfigs {
@@ -112,6 +117,7 @@ dependencies {
     testImplementation("app.cash.turbine:turbine:1.1.0") // для тестов Flow
 
 
+    testImplementation("org.robolectric:robolectric:4.13")
     // ... ваши зависимости
     implementation(libs.hilt.android)
     debugImplementation(libs.leakcanary)

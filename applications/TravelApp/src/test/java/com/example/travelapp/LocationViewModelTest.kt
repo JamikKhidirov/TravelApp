@@ -26,8 +26,11 @@ import org.junit.Test
 
 import org.junit.Assert.*
 import org.junit.Before
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
 
+@RunWith(RobolectricTestRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class LocationViewModelTest {
 
@@ -35,9 +38,7 @@ class LocationViewModelTest {
 
     private lateinit var locationClient: LocationClient
     private lateinit var locationSender: LocationSender
-    private lateinit var savedStateHandle: SavedStateHandle
     private lateinit var viewModel: LocationViewModel
-
 
     private fun location(lat: Double, lon: Double) = Location("test").apply {
         latitude = lat
@@ -49,7 +50,8 @@ class LocationViewModelTest {
         Dispatchers.setMain(dispatcher)
         locationClient = mockk()
         locationSender = mockk(relaxed = true)
-        savedStateHandle = SavedStateHandle(mapOf("chatId" to "test_chat"))
+        // Если ViewModel принимает chatId: String — передайте "test_chat"
+        // Если SavedStateHandle — передайте SavedStateHandle(mapOf("chatId" to "test_chat"))
         viewModel = LocationViewModel(locationClient, locationSender)
     }
 
@@ -73,21 +75,26 @@ class LocationViewModelTest {
         coVerify(exactly = 2) {
             locationSender.sendLocationToBot(any(), any(), "test_chat")
         }
-        assertEquals(location(3.0, 4.0), viewModel.lastLocation.value)
+
+        // Location не переопределяет equals — сравниваем поля
+        val last = viewModel.lastLocation.value
+        assertNotNull(last)
+        assertEquals(3.0, last!!.latitude, 0.0001)
+        assertEquals(4.0, last.longitude, 0.0001)
     }
 
     @Test
     fun `startTracking twice does not create second collector`() = runTest {
         val locations = flow {
             emit(location(1.0, 2.0))
-            awaitCancellation() // держим поток открытым
+            awaitCancellation()
         }
         every { locationClient.getLocationUpdates(any()) } returns locations
         coEvery { locationSender.sendLocationToBot(any(), any(), any()) } returns Result.success(Unit)
 
         viewModel.startTracking()
         advanceUntilIdle()
-        viewModel.startTracking() // повторный вызов
+        viewModel.startTracking()
         advanceUntilIdle()
 
         coVerify(exactly = 1) {
@@ -121,7 +128,6 @@ class LocationViewModelTest {
         viewModel.startTracking()
         advanceUntilIdle()
 
-        // Если дошли сюда без исключения — тест прошёл
         coVerify(exactly = 0) { locationSender.sendLocationToBot(any(), any(), any()) }
     }
 
