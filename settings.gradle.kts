@@ -58,3 +58,4 @@ include(":core:network:apis")
 include(":core:network:firebase")
 include(":core:network:supabase")
 
+include(":core:network:telegram")

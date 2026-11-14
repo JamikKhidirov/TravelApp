@@ -405,7 +405,7 @@ bundle exec fastlane deploy_rustore   # RUSTORE_CLIENT_ID / RUSTORE_CLIENT_SECRE
 
 - `applications/TravelApp/feature/home/src/androidTest/.../HomeScreenTest.kt` — Compose UI-тест главного экрана
 - `core/battery/src/androidTest/.../BatteryDataSourceImplTest.kt` + `CustomTestRunner` — instrumented-проверки
-- `ExampleUnitTest.kt` в каждом модуле — заготовка под юнит-тесты бизнес-логики
+- `LocationViewModelTest.kt` в каждом модуле — заготовка под юнит-тесты бизнес-логики
 
 > 📌 В `main.yml` шаг тестов помечен `continue-on-error: true`, поэтому красные тесты пока не блокируют релиз.
 > План — сделать тесты и lint обязательными (см. [Roadmap](#-roadmap)).

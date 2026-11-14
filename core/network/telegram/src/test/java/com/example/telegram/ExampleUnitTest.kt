@@ -1,4 +1,4 @@
-package com.example.travelapp
+package com.example.telegram
 
 import org.junit.Test
 

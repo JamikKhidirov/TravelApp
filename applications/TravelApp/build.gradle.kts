@@ -105,6 +105,13 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.0")
 
 
+    // build.gradle.kts (module)
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.0")
+    testImplementation("io.mockk:mockk:1.13.10")
+    testImplementation("com.google.truth:truth:1.4.2") // опционально, для ассертов
+    testImplementation("app.cash.turbine:turbine:1.1.0") // для тестов Flow
+
+
     // ... ваши зависимости
     implementation(libs.hilt.android)
     debugImplementation(libs.leakcanary)
