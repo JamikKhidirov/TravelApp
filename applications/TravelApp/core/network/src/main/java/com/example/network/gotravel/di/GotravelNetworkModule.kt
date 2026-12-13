@@ -72,7 +72,7 @@ object GotravelNetworkModule {
     fun provideGotravelRetrofit(
         @GotravelApi client: OkHttpClient
     ): Retrofit = Retrofit.Builder()
-        .baseUrl(GotravelConfig.baseUrl)
+        .baseUrl("http://192.168.31.15:8080/")
         .client(client)
         .addConverterFactory(GsonConverterFactory.create())
         .build()

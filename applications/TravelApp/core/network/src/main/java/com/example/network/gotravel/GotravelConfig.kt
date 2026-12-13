@@ -1,6 +1,5 @@
 package com.example.network.gotravel
 
-import com.example.network.BuildConfig
 
 /**
  * Единственное место, где задаётся адрес GoTravel API.
@@ -21,9 +20,6 @@ import com.example.network.BuildConfig
 object GotravelConfig {
 
     /** Итоговый адрес сервера, всегда с завершающим слешем. */
-    val baseUrl: String = BuildConfig.GOTRAVEL_BASE_URL.let {
-        if (it.endsWith("/")) it else "$it/"
-    }
 
     /** Сколько минут живёт access_token (из документации: expires_in = 1800 сек). */
     const val ACCESS_TOKEN_TTL_MINUTES = 30

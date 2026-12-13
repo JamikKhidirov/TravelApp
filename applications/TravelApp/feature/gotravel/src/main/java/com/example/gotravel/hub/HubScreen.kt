@@ -185,17 +185,6 @@ private fun ServerCard(
         onClick = onRetry
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = "Сервер",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = GotravelConfig.baseUrl,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
             Spacer(Modifier.height(8.dp))
             when {
                 uiState.serverError != null -> Text(
