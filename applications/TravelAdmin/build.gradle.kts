@@ -70,5 +70,8 @@ dependencies {
     implementation(libs.androidx.hilt.navigation.compose)
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.coil.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
 
+    // Общий сетевой слой GoTravel: Retrofit + DTO + Hilt-модуль + token store.
+    implementation(project(":applications:TravelApp:core:network"))
 }

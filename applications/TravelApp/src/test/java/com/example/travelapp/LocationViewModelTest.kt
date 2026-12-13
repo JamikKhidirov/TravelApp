@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -50,9 +51,7 @@ class LocationViewModelTest {
         Dispatchers.setMain(dispatcher)
         locationClient = mockk()
         locationSender = mockk(relaxed = true)
-        // Если ViewModel принимает chatId: String — передайте "test_chat"
-        // Если SavedStateHandle — передайте SavedStateHandle(mapOf("chatId" to "test_chat"))
-        viewModel = LocationViewModel(locationClient, locationSender)
+        viewModel = LocationViewModel(locationClient, locationSender) // или с chatId
     }
 
     @After
@@ -72,11 +71,15 @@ class LocationViewModelTest {
         viewModel.startTracking()
         advanceUntilIdle()
 
+        // ВАЖНО: match вместо eq — иначе MockK сравнивает hashCode строки
         coVerify(exactly = 2) {
-            locationSender.sendLocationToBot(any(), any(), "test_chat")
+            locationSender.sendLocationToBot(
+                any(),
+                any(),
+                match { it == "test_chat" }
+            )
         }
 
-        // Location не переопределяет equals — сравниваем поля
         val last = viewModel.lastLocation.value
         assertNotNull(last)
         assertEquals(3.0, last!!.latitude, 0.0001)
@@ -110,7 +113,10 @@ class LocationViewModelTest {
                 Result.failure(Exception("network"))
 
         val results = mutableListOf<Result<Unit>>()
-        val job = launch { viewModel.sendResult.collect { results.add(it) } }
+        // UnconfinedTestDispatcher — чтобы collect подписался СРАЗУ
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.sendResult.collect { results.add(it) }
+        }
 
         viewModel.startTracking()
         advanceUntilIdle()
@@ -118,6 +124,7 @@ class LocationViewModelTest {
 
         assertEquals(1, results.size)
         assertTrue(results[0].isFailure)
+        assertEquals("network", results[0].exceptionOrNull()?.message)
     }
 
     @Test
