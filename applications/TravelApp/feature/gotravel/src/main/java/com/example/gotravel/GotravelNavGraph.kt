@@ -20,7 +20,7 @@ import com.example.gotravel.auth.AuthScreen
 import com.example.gotravel.cart.CartScreen
 import com.example.gotravel.components.GotravelBottomBar
 import com.example.gotravel.destinations.DestinationsScreen
-import com.example.gotravel.hub.HubScreen
+import com.example.gotravel.home.HomeScreen
 import com.example.gotravel.orders.OrdersScreen
 import com.example.gotravel.security.SecurityScreen
 import com.example.gotravel.tickets.TicketsScreen
@@ -30,9 +30,8 @@ import com.example.gotravel.tours.ToursScreen
 /**
  * Единственный экспортируемый composable фичи GoTravel.
  *
- * Снаружи приложение знает только один роут — GotravelRoot (или открывает
- * GotravelActivity). Внутри живёт собственный NavHost со всеми экранами,
- * нижней навигацией и анимациями переходов.
+ * Открывается из отдельной [GotravelActivity]. Внутри живёт собственный
+ * NavHost со всеми экранами, нижней навигацией и анимациями переходов.
  */
 @Composable
 fun GotravelNavGraph(
@@ -49,7 +48,7 @@ fun GotravelNavGraph(
         routeName.contains("Tickets") -> GotravelRoute.Tickets
         routeName.contains("Cart") -> GotravelRoute.Cart
         routeName.contains("Security") -> GotravelRoute.Security
-        else -> GotravelRoute.Hub
+        else -> GotravelRoute.Home
     }
 
     Scaffold(
@@ -72,7 +71,7 @@ fun GotravelNavGraph(
 
         NavHost(
             navController = navController,
-            startDestination = GotravelRoute.Hub,
+            startDestination = GotravelRoute.Home,
             modifier = Modifier.padding(padding),
             enterTransition = {
                 fadeIn(tween(220)) + slideInHorizontally(tween(220)) { it / 10 }
@@ -85,8 +84,8 @@ fun GotravelNavGraph(
                 fadeOut(tween(160)) + slideOutHorizontally(tween(200)) { it / 10 }
             }
         ) {
-            composable<GotravelRoute.Hub> {
-                HubScreen(
+            composable<GotravelRoute.Home> {
+                HomeScreen(
                     navController = navController,
                     onClose = onClose
                 )
@@ -160,8 +159,8 @@ fun GotravelNavGraph(
                     onBack = { navController.popBackStack() },
                     onLoginClick = { navController.navigate(GotravelRoute.Auth) },
                     onLoggedOut = {
-                        navController.navigate(GotravelRoute.Hub) {
-                            popUpTo(GotravelRoute.Hub) { inclusive = true }
+                        navController.navigate(GotravelRoute.Home) {
+                            popUpTo(GotravelRoute.Home) { inclusive = true }
                         }
                     }
                 )

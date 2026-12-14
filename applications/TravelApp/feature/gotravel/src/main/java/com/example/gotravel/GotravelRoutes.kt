@@ -5,17 +5,15 @@ import kotlinx.serialization.Serializable
 /**
  * ВНУТРЕННИЕ роуты фичи GoTravel.
  *
- * Снаружи (в главном NavHost приложения) есть только один роут —
- * [com.example.common.ScreenDestination.GotravelRoot]. Всё остальное
- * живёт в собственном NavHost этой фичи, поэтому главное меню приложения
- * не засоряется десятком маршрутов.
+ * Снаружи GoTravel открывается отдельной Activity, а внутри живёт
+ * собственный NavHost со всеми экранами и нижней навигацией.
  */
 @Serializable
 sealed interface GotravelRoute {
 
-    /** Стартовый экран-меню со ссылками на все разделы. */
+    /** Главная лента: направления, туры и билеты с сервера. */
     @Serializable
-    data object Hub : GotravelRoute
+    data object Home : GotravelRoute
 
     /** Регистрация / вход. */
     @Serializable
