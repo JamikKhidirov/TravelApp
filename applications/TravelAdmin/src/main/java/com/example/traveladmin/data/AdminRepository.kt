@@ -86,6 +86,34 @@ class AdminRepository @Inject constructor(
         }
     }
 
+    /**
+     * Восстановление сессии при запуске приложения.
+     *
+     * Токен мог истечь или его могли отозвать — поэтому не доверяем
+     * одному лишь наличию токена, а сразу зовём /auth/me и проверяем роль.
+     */
+    suspend fun restoreSession(): GotravelResult<UserDto> {
+        if (!tokenStore.isAuthorized()) {
+            return GotravelResult.Failure("Нужно войти в аккаунт администратора")
+        }
+        return when (val me = gotravelCall { authApi.me() }) {
+            is GotravelResult.Failure -> {
+                tokenStore.clear()
+                me
+            }
+
+            is GotravelResult.Success -> {
+                val role = me.data.role ?: me.data.user?.role
+                if (role == ROLE_ADMIN) {
+                    GotravelResult.Success(me.data.user ?: UserDto(role = role))
+                } else {
+                    tokenStore.clear()
+                    GotravelResult.Failure("Нужны права администратора")
+                }
+            }
+        }
+    }
+
     suspend fun logout() {
         gotravelAction { authApi.logout() }
         tokenStore.clear()
