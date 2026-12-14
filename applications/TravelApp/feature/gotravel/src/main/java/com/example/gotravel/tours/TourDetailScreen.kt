@@ -40,7 +40,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.gotravel.common.ErrorState
-import com.example.gotravel.common.FullScreenLoading
+import com.example.gotravel.common.GotravelListSkeleton
 import com.example.gotravel.common.GotravelTopBar
 import com.example.gotravel.common.asDate
 import com.example.gotravel.common.asMoney
@@ -86,7 +86,7 @@ fun TourDetailScreen(
     ) { padding ->
 
         when {
-            uiState.isLoading -> FullScreenLoading()
+            uiState.isLoading -> GotravelListSkeleton(rows = 3)
 
             uiState.error != null -> ErrorState(
                 message = uiState.error!!,

@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.gotravel.common.ErrorState
-import com.example.gotravel.common.FullScreenLoading
+import com.example.gotravel.common.GotravelListSkeleton
 import com.example.gotravel.common.GotravelTopBar
 import com.example.gotravel.common.LoginRequiredState
 import com.example.gotravel.common.asDateTime
@@ -70,7 +70,7 @@ fun SecurityScreen(
         when {
             !uiState.isAuthorized -> LoginRequiredState(onLoginClick = onLoginClick)
 
-            uiState.isLoading -> FullScreenLoading()
+            uiState.isLoading -> GotravelListSkeleton(rows = 3)
 
             uiState.error != null -> ErrorState(
                 message = uiState.error!!,

@@ -1,13 +1,18 @@
 package com.example.gotravel.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Luggage
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -25,7 +30,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
+import coil.compose.SubcomposeAsyncImage
+import coil.compose.SubcomposeAsyncImageContent
+import com.example.gotravel.common.ShimmerBlock
 import com.example.gotravel.common.asDate
 import com.example.gotravel.common.asDateTime
 import com.example.gotravel.common.asMoney
@@ -60,14 +68,35 @@ fun DestinationCard(
             modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AsyncImage(
+            SubcomposeAsyncImage(
                 model = destination.imageUrl,
                 contentDescription = destination.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(76.dp)
-                    .clip(RoundedCornerShape(14.dp))
-            )
+                    .clip(RoundedCornerShape(16.dp))
+            ) {
+                when (painter.state) {
+                    is AsyncImagePainter.State.Loading -> ShimmerBlock(
+                        modifier = Modifier.fillMaxSize()
+                    )
+
+                    is AsyncImagePainter.State.Error -> Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Public,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    else -> SubcomposeAsyncImageContent()
+                }
+            }
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -133,14 +162,35 @@ fun TourCard(
             modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AsyncImage(
+            SubcomposeAsyncImage(
                 model = tour.imageUrl,
                 contentDescription = tour.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(84.dp)
-                    .clip(RoundedCornerShape(14.dp))
-            )
+                    .clip(RoundedCornerShape(16.dp))
+            ) {
+                when (painter.state) {
+                    is AsyncImagePainter.State.Loading -> ShimmerBlock(
+                        modifier = Modifier.fillMaxSize()
+                    )
+
+                    is AsyncImagePainter.State.Error -> Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Luggage,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    else -> SubcomposeAsyncImageContent()
+                }
+            }
             Column(
                 modifier = Modifier
                     .weight(1f)

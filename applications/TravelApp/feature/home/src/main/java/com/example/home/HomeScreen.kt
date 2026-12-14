@@ -1,6 +1,7 @@
 package com.example.home
 
 import android.Manifest
+import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -124,6 +125,7 @@ fun BottomHomeScreen(
     navHostController: NavHostController,
 ) {
     val state = rememberLazyListState()
+    val context = LocalContext.current
 
     // Передаем актуальные состояния туров
     OnBottomReached(
@@ -159,12 +161,19 @@ fun BottomHomeScreen(
                 )
                 IconButton(
                     onClick = {
-                        navHostController.navigate(ScreenDestination.GotravelRoot)
+                        // GoTravel — отдельная активити мини-приложения
+                        // (свой тулбар, нижняя навигация и крестик X).
+                        context.startActivity(
+                            Intent().setClassName(
+                                context,
+                                "com.example.gotravel.GotravelActivity"
+                            )
+                        )
                     }
                 ) {
                     Icon(
                         imageVector = Icons.Default.Public,
-                        contentDescription = "GoTravel API",
+                        contentDescription = "Открыть GoTravel",
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }

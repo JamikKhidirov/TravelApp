@@ -21,7 +21,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.gotravel.common.EmptyState
 import com.example.gotravel.common.ErrorState
-import com.example.gotravel.common.FullScreenLoading
+import com.example.gotravel.common.GotravelListSkeleton
 import com.example.gotravel.common.GotravelTopBar
 import com.example.gotravel.common.LoginRequiredState
 import com.example.gotravel.components.OrderCard
@@ -58,7 +58,7 @@ fun OrdersScreen(
         when {
             !uiState.isAuthorized -> LoginRequiredState(onLoginClick = onLoginClick)
 
-            paging.isLoading && paging.items.isEmpty() -> FullScreenLoading()
+            paging.isLoading && paging.items.isEmpty() -> GotravelListSkeleton(rows = 4)
 
             paging.error != null && paging.items.isEmpty() -> ErrorState(
                 message = paging.error!!,
