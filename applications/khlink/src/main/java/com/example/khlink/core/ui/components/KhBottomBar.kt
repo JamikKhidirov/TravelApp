@@ -55,10 +55,11 @@ data class KhTabItem(
 fun KhBottomBar(
     items: List<KhTabItem>,
     selectedKey: String,
-    onSelect: (KhTabItem) -> Unit
+    onSelect: (KhTabItem) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(start = 16.dp, end = 16.dp, bottom = 12.dp, top = 6.dp)

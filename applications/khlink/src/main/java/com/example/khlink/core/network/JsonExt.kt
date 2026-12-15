@@ -155,7 +155,10 @@ fun JsonElement?.intValue(vararg keys: String): Int? {
         return null
     }
     if (element is JsonObject) {
-        return element.intAny(*(keys + listOf("count", "unread", "value", "total")).toTypedArray())
+        val allKeys = keys.toMutableList().apply {
+            addAll(listOf("count", "unread", "value", "total"))
+        }.toTypedArray()
+        return element.intAny(*allKeys)
     }
     return null
 }

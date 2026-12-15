@@ -293,11 +293,7 @@ fun AuthScreen(
                             modifier = Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.Center
                         ) {
-                            AnimatedVisibility(
-                                visible = state.mode == AuthMode.LOGIN,
-                                enter = fadeIn(),
-                                exit = fadeOut()
-                            ) {
+                            if (state.mode == AuthMode.LOGIN) {
                                 LinkText(
                                     text = "Забыли пароль?",
                                     onClick = viewModel::openForgotDialog
