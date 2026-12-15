@@ -11,16 +11,19 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.example.khlink.presentation.auth.AuthScreen
-import com.example.khlink.presentation.chat.ChatScreen
+import com.example.khlink.BuildConfig
+import com.example.khlink.core.navigation.KhLinkRoutes
+import com.example.khlink.core.network.KhLinkConfig
+import com.example.khlink.feature.auth.AuthScreen
+import com.example.khlink.feature.chat.ChatScreen
+import com.example.khlink.feature.splash.SplashScreen
 import com.example.khlink.presentation.main.MainScreen
-import com.example.khlink.presentation.splash.SplashScreen
 
 /**
- * Карта приложения.
+ * Граф приложения.
  *
- * Переходы сделаны мягкими: новые экраны въезжают справа с лёгким fade,
- * возврат — обратным движением. Это даёт ощущение нативного мессенджера.
+ * Переходы сделаны мягкими: лёгкий сдвиг + смена прозрачности и градиента,
+ * возврат — зеркально. Состояние вкладок сохраняется между переходами.
  */
 @Composable
 fun KhLinkNavHost() {
@@ -44,6 +47,7 @@ fun KhLinkNavHost() {
     ) {
         composable(KhLinkRoutes.SPLASH) {
             SplashScreen(
+                versionName = BuildConfig.VERSION_NAME,
                 onFinished = { authorized ->
                     val destination = if (authorized) {
                         KhLinkRoutes.MAIN
@@ -71,6 +75,8 @@ fun KhLinkNavHost() {
 
         composable(KhLinkRoutes.MAIN) {
             MainScreen(
+                versionName = BuildConfig.VERSION_NAME,
+                serverUrl = KhLinkConfig.baseUrl,
                 onOpenChat = { chat ->
                     val title = chat.title.ifBlank {
                         chat.participants.firstOrNull()?.shownName.orEmpty()

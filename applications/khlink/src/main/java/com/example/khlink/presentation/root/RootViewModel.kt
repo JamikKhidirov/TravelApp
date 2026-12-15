@@ -2,9 +2,9 @@ package com.example.khlink.presentation.root
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.khlink.core.network.RealtimeService
-import com.example.khlink.core.ui.theme.ThemeController
-import com.example.khlink.domain.repository.AuthRepository
+import com.example.khlink.core.designsystem.theme.ThemeController
+import com.example.khlink.core.domain.realtime.RealtimeService
+import com.example.khlink.core.domain.repository.AuthRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.launch
 import javax.inject.Inject

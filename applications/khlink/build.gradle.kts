@@ -20,13 +20,6 @@ android {
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-        // Адрес khLink API. Переопределяется через -Pkhlink.baseUrl=http://...
-        buildConfigField(
-            "String",
-            "KH_LINK_BASE_URL",
-            "\"${project.findProperty("khlink.baseUrl") ?: "http://192.168.31.15:8080/"}\""
-        )
     }
 
     buildTypes {
@@ -65,7 +58,6 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material.icons.extended)
-    implementation(libs.coil.compose)
 
     // Lifecycle / navigation
     implementation(libs.androidx.core.ktx)
@@ -73,18 +65,27 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigation.compose)
+    implementation(libs.kotlinx.coroutines.android)
 
     // Hilt
     implementation(libs.hilt.android)
     kapt(libs.hilt.compiler)
     implementation(libs.androidx.hilt.navigation.compose)
 
-    // Network
-    implementation(libs.retrofit)
-    implementation(libs.converter.gson)
-    implementation(libs.gson)
-    implementation(libs.okhttp)
-    implementation(libs.logging.interceptor)
+    // khLink multi-module architecture
+    implementation(project(":applications:khlink:core:common"))
+    implementation(project(":applications:khlink:core:domain"))
+    implementation(project(":applications:khlink:core:network"))
+    implementation(project(":applications:khlink:core:data"))
+    implementation(project(":applications:khlink:core:designsystem"))
+    implementation(project(":applications:khlink:core:navigation"))
+    implementation(project(":applications:khlink:feature:splash"))
+    implementation(project(":applications:khlink:feature:auth"))
+    implementation(project(":applications:khlink:feature:chats"))
+    implementation(project(":applications:khlink:feature:chat"))
+    implementation(project(":applications:khlink:feature:contacts"))
+    implementation(project(":applications:khlink:feature:calls"))
+    implementation(project(":applications:khlink:feature:profile"))
 
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
