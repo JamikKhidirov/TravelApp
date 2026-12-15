@@ -12,7 +12,8 @@ import kotlinx.coroutines.flow.StateFlow
 data class RealtimeEvent(
     val type: String,
     val chatId: String? = null,
-    val payload: String? = null
+    val payload: String? = null,
+    val userId: String? = null
 )
 
 interface RealtimeService {

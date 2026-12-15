@@ -49,6 +49,8 @@ class GotravelTokenStoreImpl @Inject constructor(
 
     override fun sessionId(): String? = prefs.getString(KEY_SESSION, null)
 
+
+    
     override fun saveTokens(tokens: TokenPairDto) {
         // Сервер присылает и access_token, и legacy-поле token — берём первое непустое.
         val access = tokens.accessToken ?: tokens.token

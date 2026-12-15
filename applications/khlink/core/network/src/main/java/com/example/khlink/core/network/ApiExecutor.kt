@@ -3,6 +3,7 @@ package com.example.khlink.core.network
 import com.example.khlink.core.common.KhResult
 import com.google.gson.Gson
 import com.google.gson.JsonElement
+import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
 import retrofit2.HttpException
 import java.io.IOException
@@ -12,11 +13,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Выполняет запрос, разворачивает конверт и превращает любые ошибки
+ * Выполняет запрос, разворачивает конверт Jeogram-Go и превращает любые
+ * ошибки (включая тело HTTP-ошибки `{ "success": false, "error": {...} }`)
  * в человекочитаемый [KhResult.Failure].
- *
- * Все репозитории ходят в сеть только через этот класс — так обработка
- * ошибок и парсинг неожиданных форм ответа живут в одном месте.
  */
 @Singleton
 class ApiExecutor @Inject constructor(
@@ -95,18 +94,39 @@ class ApiExecutor @Inject constructor(
     fun friendlyMessage(throwable: Throwable): String = when (throwable) {
         is UnknownHostException -> "Сервер недоступен. Проверьте адрес и Wi-Fi."
         is SocketTimeoutException -> "Сервер не отвечает. Попробуйте ещё раз."
-        is HttpException -> when (throwable.code()) {
-            401 -> "Сессия истекла. Войдите снова."
-            403 -> "Нет доступа к этому разделу."
-            404 -> "Сервер не нашёл запрошенные данные."
-            429 -> "Слишком много запросов. Подождите немного."
-            in 500..599 -> "Сервер временно недоступен."
-            else -> "Ошибка сервера (${throwable.code()})."
+        is HttpException -> {
+            val parsedMessage = parseHttpError(throwable)?.first.orEmpty()
+            if (parsedMessage.isNotBlank()) {
+                parsedMessage
+            } else when (throwable.code()) {
+                401 -> "Сессия истекла. Войдите снова."
+                403 -> "Нет доступа к этому разделу."
+                404 -> "Сервер не нашёл запрошенные данные."
+                422 -> "Проверьте введённые данные."
+                429 -> "Слишком много запросов. Подождите немного."
+                in 500..599 -> "Сервер временно недоступен."
+                else -> "Ошибка сервера (${throwable.code()})."
+            }
         }
 
         is IOException -> "Нет соединения с интернетом."
         else -> throwable.message?.takeIf { it.isNotBlank() } ?: DEFAULT_ERROR
     }
+
+    private fun parseHttpError(exception: HttpException): Pair<String?, String?>? = runCatching {
+        val raw = exception.response()?.errorBody()?.string().orEmpty()
+        if (raw.isBlank()) return@runCatching null
+        val root = JsonParser.parseString(raw).asJsonObject
+        val error = root.get("error")
+        if (error != null && error.isJsonObject) {
+            val obj = error.asJsonObject
+            obj.stringAny("message") to obj.stringAny("code")
+        } else if (error != null && error.isJsonPrimitive) {
+            error.asString to root.stringAny("code")
+        } else {
+            root.stringAny("message") to root.stringAny("code")
+        }
+    }.getOrNull()
 
     private companion object {
         const val DEFAULT_ERROR = "Не удалось загрузить данные"

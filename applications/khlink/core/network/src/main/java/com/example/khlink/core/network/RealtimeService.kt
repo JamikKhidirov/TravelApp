@@ -4,7 +4,6 @@ import android.os.Handler
 import android.os.Looper
 import com.example.khlink.core.domain.realtime.RealtimeEvent
 import com.example.khlink.core.domain.realtime.RealtimeService
-import com.example.khlink.core.network.KhLinkConfig
 import com.google.gson.JsonParser
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,26 +22,22 @@ import javax.inject.Singleton
 import kotlin.math.min
 
 /**
- * WebSocket-транспорт khLink: message.new, message.edited, message.read,
- * call.started, user.status, presence, typing.
- *
- * Подключение: GET /ws?token=<access_token>. Токен передаётся query-параметром,
- * потому что WebSocket в Go-сервере не всегда поддерживает заголовки при апгрейде.
- *
- * Устойчивость: heartbeat средствами OkHttp (pingInterval), экспоненциальный
- * backoff переподключения с джиттером, автоматическое переподключение после
- * разрыва/закрытия сокета и сброс счётчика попыток после успешного onOpen.
+ * WebSocket-транспорт khLink (Jeogram-Go): GET /ws?token=<access_token>.
+ * Сервер присылает события в формате `{"type":"message.new","payload":{...}}`.
+ * При 401 выполняется однократный refresh access-токена; при неудаче
+ * переподключение прекращается и сессия очищается.
  */
 @Singleton
 class KhLinkRealtimeService @Inject constructor(
     private val client: OkHttpClient,
-    private val sessionStore: SessionStore
+    private val sessionStore: SessionStore,
+    private val tokenRefresher: TokenRefresher
 ) : RealtimeService, WebSocketListener() {
 
     private val lock = Any()
     private val handler = Handler(Looper.getMainLooper())
 
-    private val _events = MutableSharedFlow<RealtimeEvent>(extraBufferCapacity = 64)
+    private val _events = MutableSharedFlow<RealtimeEvent>(extraBufferCapacity = 128)
     override val events: SharedFlow<RealtimeEvent> = _events.asSharedFlow()
 
     private val _isConnected = MutableStateFlow(false)
@@ -52,6 +47,7 @@ class KhLinkRealtimeService @Inject constructor(
     private var shouldReconnect = false
     private var reconnectAttempts = 0
     private var reconnectScheduled = false
+    private var currentToken: String? = null
 
     private val reconnectRunnable = Runnable {
         synchronized(lock) {
@@ -62,10 +58,10 @@ class KhLinkRealtimeService @Inject constructor(
     }
 
     override fun connect() {
-        val token = sessionStore.accessToken()
         synchronized(lock) {
             shouldReconnect = true
             if (socket != null) return
+            val token = sessionStore.accessToken()
             if (token.isNullOrBlank()) return
 
             val url = runCatching {
@@ -75,7 +71,11 @@ class KhLinkRealtimeService @Inject constructor(
                     .build()
             }.getOrNull() ?: return
 
-            val request = Request.Builder().url(url).build()
+            currentToken = token
+            val request = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $token")
+                .build()
             socket = client.newWebSocket(request, this)
         }
     }
@@ -87,6 +87,7 @@ class KhLinkRealtimeService @Inject constructor(
             handler.removeCallbacks(reconnectRunnable)
             socket?.close(1000, "client closed")
             socket = null
+            currentToken = null
         }
         reconnectAttempts = 0
         _isConnected.value = false
@@ -104,17 +105,19 @@ class KhLinkRealtimeService @Inject constructor(
 
     override fun onMessage(webSocket: WebSocket, text: String) {
         val root = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull() ?: return
-        // Поддержка форматов {type, payload}, {event, data} и плоских событий.
         val type = root.stringAny("type", "event", "name") ?: return
         if (type.equals("ping", ignoreCase = true) || type.equals("pong", ignoreCase = true)) return
         val payload = root.objectAny("payload", "data")
         val chatId = payload?.stringAny("chat_id", "chatId")
             ?: root.stringAny("chat_id", "chatId")
+        val userId = payload?.stringAny("user_id", "sender_id", "from")
+            ?: root.stringAny("user_id", "sender_id", "from")
         _events.tryEmit(
             RealtimeEvent(
                 type = type,
                 chatId = chatId,
-                payload = (payload ?: root).toString()
+                payload = (payload ?: root).toString(),
+                userId = userId
             )
         )
     }
@@ -128,6 +131,28 @@ class KhLinkRealtimeService @Inject constructor(
     }
 
     override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+        val code = response?.code
+        if (code == 401 || code == 403) {
+            val failed = synchronized(lock) { currentToken }
+            val refreshed = if (code == 401) tokenRefresher.refreshIfNeeded(failed) else null
+            if (!refreshed.isNullOrBlank()) {
+                synchronized(lock) {
+                    if (socket === webSocket) socket = null
+                }
+                _isConnected.value = false
+                scheduleReconnect(immediate = true)
+                return
+            }
+            synchronized(lock) {
+                shouldReconnect = false
+                if (socket === webSocket) socket = null
+                handler.removeCallbacks(reconnectRunnable)
+                reconnectScheduled = false
+            }
+            _isConnected.value = false
+            sessionStore.clear()
+            return
+        }
         handleDisconnect(webSocket)
     }
 
@@ -138,10 +163,10 @@ class KhLinkRealtimeService @Inject constructor(
             }
         }
         _isConnected.value = false
-        scheduleReconnect()
+        scheduleReconnect(immediate = false)
     }
 
-    private fun scheduleReconnect() {
+    private fun scheduleReconnect(immediate: Boolean) {
         val shouldSchedule = synchronized(lock) {
             if (!shouldReconnect || reconnectScheduled) return@synchronized false
             if (sessionStore.accessToken().isNullOrBlank()) return@synchronized false
@@ -150,11 +175,15 @@ class KhLinkRealtimeService @Inject constructor(
         }
         if (!shouldSchedule) return
 
-        val exponent = min(reconnectAttempts, MAX_BACKOFF_SHIFT)
-        val baseDelay = BASE_RECONNECT_DELAY_MS * (1L shl exponent)
-        val jitter = (0..500L).random()
-        val delayMs = min(baseDelay, MAX_RECONNECT_DELAY_MS) + jitter
-        reconnectAttempts += 1
+        val delayMs = if (immediate) {
+            100L
+        } else {
+            val exponent = min(reconnectAttempts, MAX_BACKOFF_SHIFT)
+            val baseDelay = BASE_RECONNECT_DELAY_MS * (1L shl exponent)
+            val jitter = (0..500L).random()
+            min(baseDelay, MAX_RECONNECT_DELAY_MS) + jitter
+        }
+        if (!immediate) reconnectAttempts += 1
 
         handler.removeCallbacks(reconnectRunnable)
         handler.postDelayed(reconnectRunnable, delayMs)
