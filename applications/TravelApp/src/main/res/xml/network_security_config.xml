@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    GoTravel API в dev-режиме работает по HTTP (не HTTPS),
+    поэтому Android 9+ по умолчанию блокирует такие запросы.
+    Здесь разрешаем cleartext только для локальной разработки.
+
+    Для продакшена: уберите эти правила и используйте https://.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

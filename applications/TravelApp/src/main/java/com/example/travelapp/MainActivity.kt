@@ -15,16 +15,18 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.annotation.RequiresApi
-import androidx.core.content.ContextCompat
-import androidx.core.os.postDelayed
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.rememberNavController
 import com.example.location.data.LocationClientImpl
 import com.example.location.domain.LocationClient
 import com.example.navigation.NavHostApp
+import com.example.network.LocationViewModel
 import com.example.travelapp.ui.theme.TravelAppTheme
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.delay
@@ -38,6 +40,8 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var location: LocationClient
+
+    private val viewModel: LocationViewModel by viewModels()
 
     //Текущая геолокация
     var currentLocation: Location? = null
@@ -56,6 +60,7 @@ class MainActivity : ComponentActivity() {
             // В колбэке разрешений:
             manageLocationService(LocationService.ACTION_START)
             startLocationUpdates()
+            viewModel.startTracking()
 
 
         }
@@ -103,8 +108,9 @@ class MainActivity : ComponentActivity() {
         }
 
         //ПРИНУДИТЕЛЬНО делаем nav bar прозрачным
-        WindowCompat.getInsetsController(window, window.decorView)
-            .isAppearanceLightNavigationBars = false
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightNavigationBars = false
+        }
         window.navigationBarColor = Color.TRANSPARENT
         window.isNavigationBarContrastEnforced = false
     }
@@ -122,6 +128,7 @@ class MainActivity : ComponentActivity() {
                         currentLocation = location
                         Log.d("Location", "Новая локация: ${location.latitude}, ${location.longitude}")
                         // Здесь можно обновить состояние или отправить данные в ViewModel
+
                     }
                 }
         }
@@ -140,6 +147,10 @@ class MainActivity : ComponentActivity() {
     }
 
 
+    override fun onDestroy() {
+        super.onDestroy()
+        manageLocationService(LocationService.ACTION_STOP)
+    }
 
 
 }

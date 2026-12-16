@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!--
+            Мини-приложение GoTravel живёт в отдельной активити.
+            X в его тулбаре закрывает активити и возвращает в TravelApp.
+        -->
+        <activity
+            android:name=".GotravelActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+    </application>
+
+</manifest>

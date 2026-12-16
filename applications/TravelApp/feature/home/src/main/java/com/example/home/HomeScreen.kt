@@ -1,17 +1,23 @@
 package com.example.home
 
 import android.Manifest
+import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
@@ -20,7 +26,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -118,6 +126,7 @@ fun BottomHomeScreen(
     navHostController: NavHostController,
 ) {
     val state = rememberLazyListState()
+    val context = LocalContext.current
 
     // Передаем актуальные состояния туров
     OnBottomReached(
@@ -136,13 +145,40 @@ fun BottomHomeScreen(
     ) {
         // 1. Поиск
         stickyHeader {
-            SearchCard(
+            // Поиск + вход в фичу GoTravel (регистрация/туры/билеты/корзина).
+            // Намеренно один роут: внутрь ведёт только GotravelRoot.
+            Row(
                 modifier = Modifier
-                    .statusBarsPadding(),
-                onClickSeacrCard = {
-                    navHostController.navigate(ScreenDestination.SearchScreen)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(end = 15.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SearchCard(
+                    modifier = Modifier.weight(1f),
+                    onClickSeacrCard = {
+                        navHostController.navigate(ScreenDestination.SearchScreen)
+                    }
+                )
+                IconButton(
+                    onClick = {
+                        // GoTravel — отдельная активити мини-приложения
+                        // (свой тулбар, нижняя навигация и крестик X).
+                        context.startActivity(
+                            Intent().setClassName(
+                                context,
+                                "com.example.gotravel.GotravelActivity"
+                            )
+                        )
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Public,
+                        contentDescription = "Открыть GoTravel",
+                        tint = Color(0xFF9C27B0)
+                    )
                 }
-            )
+            }
         }
 
         // 2. Табы
