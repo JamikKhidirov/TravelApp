@@ -151,6 +151,7 @@ interface GotravelAdminApi {
     @GET("api/v1/admin/push/provider")
     suspend fun getPushProvider(): GotravelResponse<JsonObject>
 
+    /** Возвращает количество отправленных push-уведомлений. */
     @POST("api/v1/admin/push")
-    suspend fun sendPush(@Body request: AdminPushRequest): GotravelResponse<MessageDto>
+    suspend fun sendPush(@Body request: AdminPushRequest): GotravelResponse<Int>
 }

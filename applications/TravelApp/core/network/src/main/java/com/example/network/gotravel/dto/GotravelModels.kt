@@ -129,12 +129,19 @@ data class TokenPairDto(
     val scope: String? = null
 )
 
-/** Ответ login/register: `{"user": {...}, "tokens": {...}}`. */
+/**
+ * Ответ login/register: `{"user": {...}, "tokens": {...}}`.
+ * При включённой MFA login возвращает `{"mfa_required": true, "mfa_token": "...", "user_id": "..."}`
+ * без пары токенов — вход завершается через `/api/v1/auth/login/mfa`.
+ */
 data class AuthResultDto(
     val user: UserDto? = null,
     /** Устаревший алиас tokens.access_token. */
     val token: String? = null,
-    val tokens: TokenPairDto? = null
+    val tokens: TokenPairDto? = null,
+    @SerializedName("mfa_required") val mfaRequired: Boolean? = null,
+    @SerializedName("mfa_token") val mfaToken: String? = null,
+    @SerializedName("user_id") val userId: String? = null
 )
 
 /** Ответ `/auth/me`. */
@@ -150,6 +157,29 @@ data class MfaStatusDto(
     val enabled: Boolean? = null,
     val issuer: String? = null,
     val type: String? = null
+)
+
+/** Ответ `/auth/mfa/setup`. */
+data class MfaSetupDto(
+    val secret: String? = null,
+    @SerializedName("otpauth_url") val otpauthUrl: String? = null,
+    val issuer: String? = null,
+    val digits: Int? = null,
+    val period: Int? = null,
+    val algorithm: String? = null,
+    val instructions: String? = null
+)
+
+/** Push-токен устройства из `/api/v1/devices`. */
+data class DeviceTokenDto(
+    val id: String? = null,
+    @SerializedName("user_id") val userId: String? = null,
+    val platform: String? = null,
+    val token: String? = null,
+    @SerializedName("app_version") val appVersion: String? = null,
+    @SerializedName("is_active") val isActive: Boolean? = null,
+    @SerializedName("created_at") val createdAt: String? = null,
+    @SerializedName("updated_at") val updatedAt: String? = null
 )
 
 // ---------------------------------------------------------------------------

@@ -100,7 +100,6 @@ fun ProfileScreen(
                 name = state.displayName,
                 username = state.displayUsername,
                 email = state.email,
-                bio = state.bio,
                 avatarUrl = state.displayAvatar,
                 onlineVisible = state.settings.onlineVisible,
                 onEdit = viewModel::openEdit,
@@ -126,7 +125,7 @@ fun ProfileScreen(
                 SettingRow(
                     icon = Icons.Default.Edit,
                     title = "Редактировать профиль",
-                    subtitle = "Имя, username и описание",
+                    subtitle = "Имя, username и ссылка на аватар",
                     onClick = viewModel::openEdit
                 )
                 SettingsDivider()
@@ -275,14 +274,14 @@ fun ProfileScreen(
         EditProfileDialog(
             displayName = state.editDisplayName,
             username = state.editUsername,
-            bio = state.editBio,
+            avatarInput = state.editAvatarUrl,
             avatarUrl = state.displayAvatar,
             name = state.displayName,
             isSaving = state.isSaving,
             error = state.error,
             onDisplayNameChange = viewModel::onEditDisplayName,
             onUsernameChange = viewModel::onEditUsername,
-            onBioChange = viewModel::onEditBio,
+            onAvatarInputChange = viewModel::onEditAvatarUrl,
             onSave = viewModel::saveProfile,
             onDismiss = viewModel::closeEdit
         )
@@ -294,7 +293,6 @@ private fun ProfileHeader(
     name: String,
     username: String,
     email: String,
-    bio: String,
     avatarUrl: String?,
     onlineVisible: Boolean,
     onEdit: () -> Unit,
@@ -391,19 +389,6 @@ private fun ProfileHeader(
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            if (bio.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = bio,
-                    color = Color.White.copy(alpha = 0.86f),
-                    style = MaterialTheme.typography.bodySmall,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
 
@@ -574,14 +559,14 @@ private fun SettingsDivider() {
 private fun EditProfileDialog(
     displayName: String,
     username: String,
-    bio: String,
+    avatarInput: String,
     avatarUrl: String?,
     name: String,
     isSaving: Boolean,
     error: String?,
     onDisplayNameChange: (String) -> Unit,
     onUsernameChange: (String) -> Unit,
-    onBioChange: (String) -> Unit,
+    onAvatarInputChange: (String) -> Unit,
     onSave: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -653,15 +638,13 @@ private fun EditProfileDialog(
                 Spacer(Modifier.height(10.dp))
 
                 OutlinedTextField(
-                    value = bio,
-                    onValueChange = onBioChange,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(98.dp),
-                    label = { Text("О себе") },
+                    value = avatarInput,
+                    onValueChange = onAvatarInputChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Ссылка на аватар") },
+                    singleLine = true,
                     shape = RoundedCornerShape(16.dp),
                     textStyle = MaterialTheme.typography.bodyMedium,
-                    maxLines = 3,
                     colors = editFieldColors()
                 )
 

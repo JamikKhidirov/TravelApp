@@ -187,122 +187,162 @@ fun AuthScreen(
                     shadowElevation = 14.dp
                 ) {
                     Column(modifier = Modifier.padding(20.dp)) {
-                        KhSegmentedControl(
-                            options = listOf(
-                                AuthMode.LOGIN to "Вход",
-                                AuthMode.REGISTER to "Регистрация"
-                            ),
-                            selected = state.mode,
-                            onSelect = viewModel::setMode
-                        )
-
-                        Spacer(Modifier.height(18.dp))
-
-                        AnimatedVisibility(
-                            visible = state.mode == AuthMode.REGISTER,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut()
-                        ) {
-                            Column {
-                                KhAuthField(
-                                    value = state.username,
-                                    onValueChange = viewModel::onUsernameChange,
-                                    label = "Username",
-                                    icon = Icons.Default.AlternateEmail,
-                                    keyboardType = KeyboardType.Text
+                        if (state.twoFactorRequired) {
+                            Text(
+                                text = "Двухфакторная аутентификация",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "Введите код из приложения-аутентификатора или из письма.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(16.dp))
+                            KhAuthField(
+                                value = state.twoFactorCode,
+                                onValueChange = viewModel::onTwoFactorCodeChange,
+                                label = "Код подтверждения",
+                                icon = Icons.Default.Lock,
+                                keyboardType = KeyboardType.Number
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            KhErrorBanner(message = state.error.orEmpty())
+                            Spacer(Modifier.height(8.dp))
+                            GradientButton(
+                                text = "Подтвердить",
+                                onClick = viewModel::submit,
+                                loading = state.isLoading
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                LinkText(
+                                    text = "Назад ко входу",
+                                    onClick = viewModel::cancelTwoFactor
                                 )
-                                Spacer(Modifier.height(12.dp))
-                                KhAuthField(
-                                    value = state.phone,
-                                    onValueChange = viewModel::onPhoneChange,
-                                    label = "Телефон (необязательно)",
-                                    icon = Icons.Default.Phone,
-                                    keyboardType = KeyboardType.Phone
-                                )
-                                Spacer(Modifier.height(12.dp))
                             }
-                        }
+                        } else {
+                            KhSegmentedControl(
+                                options = listOf(
+                                    AuthMode.LOGIN to "Вход",
+                                    AuthMode.REGISTER to "Регистрация"
+                                ),
+                                selected = state.mode,
+                                onSelect = viewModel::setMode
+                            )
 
-                        KhAuthField(
-                            value = state.email,
-                            onValueChange = viewModel::onEmailChange,
-                            label = "Email",
-                            icon = Icons.Default.Email,
-                            keyboardType = KeyboardType.Email
-                        )
+                            Spacer(Modifier.height(18.dp))
 
-                        Spacer(Modifier.height(12.dp))
+                            AnimatedVisibility(
+                                visible = state.mode == AuthMode.REGISTER,
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut()
+                            ) {
+                                Column {
+                                    KhAuthField(
+                                        value = state.username,
+                                        onValueChange = viewModel::onUsernameChange,
+                                        label = "Username",
+                                        icon = Icons.Default.AlternateEmail,
+                                        keyboardType = KeyboardType.Text
+                                    )
+                                    Spacer(Modifier.height(12.dp))
+                                    KhAuthField(
+                                        value = state.phone,
+                                        onValueChange = viewModel::onPhoneChange,
+                                        label = "Телефон (необязательно)",
+                                        icon = Icons.Default.Phone,
+                                        keyboardType = KeyboardType.Phone
+                                    )
+                                    Spacer(Modifier.height(12.dp))
+                                }
+                            }
 
-                        OutlinedTextField(
-                            value = state.password,
-                            onValueChange = viewModel::onPasswordChange,
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Пароль") },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Lock,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            trailingIcon = {
-                                IconButton(onClick = viewModel::togglePasswordVisibility) {
+                            KhAuthField(
+                                value = state.email,
+                                onValueChange = viewModel::onEmailChange,
+                                label = "Email",
+                                icon = Icons.Default.Email,
+                                keyboardType = KeyboardType.Email
+                            )
+
+                            Spacer(Modifier.height(12.dp))
+
+                            OutlinedTextField(
+                                value = state.password,
+                                onValueChange = viewModel::onPasswordChange,
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Пароль") },
+                                leadingIcon = {
                                     Icon(
-                                        imageVector = if (state.isPasswordVisible) {
-                                            Icons.Default.VisibilityOff
-                                        } else {
-                                            Icons.Default.Visibility
-                                        },
-                                        contentDescription = if (state.isPasswordVisible) {
-                                            "Скрыть пароль"
-                                        } else {
-                                            "Показать пароль"
-                                        },
+                                        imageVector = Icons.Default.Lock,
+                                        contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                },
+                                trailingIcon = {
+                                    IconButton(onClick = viewModel::togglePasswordVisibility) {
+                                        Icon(
+                                            imageVector = if (state.isPasswordVisible) {
+                                                Icons.Default.VisibilityOff
+                                            } else {
+                                                Icons.Default.Visibility
+                                            },
+                                            contentDescription = if (state.isPasswordVisible) {
+                                                "Скрыть пароль"
+                                            } else {
+                                                "Показать пароль"
+                                            },
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(16.dp),
+                                textStyle = MaterialTheme.typography.bodyMedium,
+                                visualTransformation = if (state.isPasswordVisible) {
+                                    VisualTransformation.None
+                                } else {
+                                    PasswordVisualTransformation()
+                                },
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                    imeAction = ImeAction.Done
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onDone = { viewModel.submit() }
+                                ),
+                                colors = authFieldColors()
+                            )
+
+                            Spacer(Modifier.height(10.dp))
+
+                            KhErrorBanner(message = state.error.orEmpty())
+
+                            Spacer(Modifier.height(8.dp))
+
+                            GradientButton(
+                                text = if (state.mode == AuthMode.LOGIN) "Войти" else "Создать аккаунт",
+                                onClick = viewModel::submit,
+                                loading = state.isLoading
+                            )
+
+                            Spacer(Modifier.height(10.dp))
+
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (state.mode == AuthMode.LOGIN) {
+                                    LinkText(
+                                        text = "Забыли пароль?",
+                                        onClick = viewModel::openForgotDialog
+                                    )
                                 }
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
-                            textStyle = MaterialTheme.typography.bodyMedium,
-                            visualTransformation = if (state.isPasswordVisible) {
-                                VisualTransformation.None
-                            } else {
-                                PasswordVisualTransformation()
-                            },
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Password,
-                                imeAction = ImeAction.Done
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onDone = { viewModel.submit() }
-                            ),
-                            colors = authFieldColors()
-                        )
-
-                        Spacer(Modifier.height(10.dp))
-
-                        KhErrorBanner(message = state.error.orEmpty())
-
-                        Spacer(Modifier.height(8.dp))
-
-                        GradientButton(
-                            text = if (state.mode == AuthMode.LOGIN) "Войти" else "Создать аккаунт",
-                            onClick = viewModel::submit,
-                            loading = state.isLoading
-                        )
-
-                        Spacer(Modifier.height(10.dp))
-
-                        Box(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (state.mode == AuthMode.LOGIN) {
-                                LinkText(
-                                    text = "Забыли пароль?",
-                                    onClick = viewModel::openForgotDialog
-                                )
                             }
                         }
                     }

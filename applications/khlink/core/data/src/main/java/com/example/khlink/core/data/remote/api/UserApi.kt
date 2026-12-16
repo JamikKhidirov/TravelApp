@@ -13,7 +13,7 @@ import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 
-/** Профиль, настройки, поиск людей, онлайн-статусы, блокировки. */
+/** Профиль, настройки, поиск людей, онлайн-статусы, устройства, блокировки. */
 interface UserApi {
 
     @GET("user/me")
@@ -24,6 +24,9 @@ interface UserApi {
 
     @PUT("user/profile")
     suspend fun updateProfile(@Body request: UpdateProfileRequest): JsonEnvelope
+
+    @POST("user/avatar")
+    suspend fun updateAvatar(@Body request: UpdateProfileRequest): JsonEnvelope
 
     @GET("user/search")
     suspend fun search(@Query("q") query: String): JsonEnvelope
@@ -42,6 +45,12 @@ interface UserApi {
 
     @POST("user/status")
     suspend fun setStatus(@Body request: StatusRequest): JsonEnvelope
+
+    @GET("user/devices")
+    suspend fun devices(): JsonEnvelope
+
+    @DELETE("user/devices/{platform}")
+    suspend fun removeDevice(@Path("platform") platform: String): JsonEnvelope
 
     @POST("user/block")
     suspend fun block(@Body request: BlockRequest): JsonEnvelope

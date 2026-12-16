@@ -6,6 +6,7 @@ import com.example.khlink.core.common.KhResult
 import com.example.khlink.core.domain.usecase.ForgotPasswordUseCase
 import com.example.khlink.core.domain.usecase.LoginUseCase
 import com.example.khlink.core.domain.usecase.RegisterUseCase
+import com.example.khlink.core.domain.usecase.VerifyTwoFactorUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,6 +26,8 @@ data class AuthUiState(
     val isLoading: Boolean = false,
     val error: String? = null,
     val isSuccess: Boolean = false,
+    val twoFactorRequired: Boolean = false,
+    val twoFactorCode: String = "",
     val forgotDialogVisible: Boolean = false,
     val forgotEmail: String = "",
     val forgotLoading: Boolean = false,
@@ -34,6 +37,7 @@ data class AuthUiState(
 @HiltViewModel
 class AuthViewModel @Inject constructor(
     private val loginUseCase: LoginUseCase,
+    private val verifyTwoFactorUseCase: VerifyTwoFactorUseCase,
     private val registerUseCase: RegisterUseCase,
     private val forgotPasswordUseCase: ForgotPasswordUseCase
 ) : ViewModel() {
@@ -42,7 +46,9 @@ class AuthViewModel @Inject constructor(
     val uiState = _uiState.asStateFlow()
 
     fun setMode(mode: AuthMode) {
-        _uiState.update { it.copy(mode = mode, error = null) }
+        _uiState.update {
+            it.copy(mode = mode, error = null, twoFactorRequired = false, twoFactorCode = "")
+        }
     }
 
     fun onEmailChange(value: String) {
@@ -61,12 +67,26 @@ class AuthViewModel @Inject constructor(
         _uiState.update { it.copy(phone = value, error = null) }
     }
 
+    fun onTwoFactorCodeChange(value: String) {
+        _uiState.update { it.copy(twoFactorCode = value.trim(), error = null) }
+    }
+
+    fun cancelTwoFactor() {
+        _uiState.update {
+            it.copy(twoFactorRequired = false, twoFactorCode = "", error = null)
+        }
+    }
+
     fun togglePasswordVisibility() {
         _uiState.update { it.copy(isPasswordVisible = !it.isPasswordVisible) }
     }
 
     fun submit() {
         val state = _uiState.value
+        if (state.twoFactorRequired) {
+            verifyTwoFactor()
+            return
+        }
         val validationError = validate(state)
         if (validationError != null) {
             _uiState.update { it.copy(error = validationError) }
@@ -90,6 +110,36 @@ class AuthViewModel @Inject constructor(
             when (result) {
                 is KhResult.Success -> _uiState.update {
                     it.copy(isLoading = false, isSuccess = true)
+                }
+
+                is KhResult.Failure -> _uiState.update {
+                    if (result.code == "two_factor_required") {
+                        it.copy(
+                            isLoading = false,
+                            error = null,
+                            twoFactorRequired = true,
+                            twoFactorCode = ""
+                        )
+                    } else {
+                        it.copy(isLoading = false, error = result.message)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun verifyTwoFactor() {
+        val state = _uiState.value
+        if (state.twoFactorCode.length < 4) {
+            _uiState.update { it.copy(error = "Введите код из приложения-аутентификатора") }
+            return
+        }
+        if (state.isLoading) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, error = null) }
+            when (val result = verifyTwoFactorUseCase(state.twoFactorCode)) {
+                is KhResult.Success -> _uiState.update {
+                    it.copy(isLoading = false, isSuccess = true, twoFactorRequired = false)
                 }
 
                 is KhResult.Failure -> _uiState.update {

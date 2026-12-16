@@ -13,7 +13,7 @@ import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 
-/** Сообщения: отправка, редактирование, реакции, пересылка, поиск. */
+/** Сообщения: отправка, редактирование, реакции, пересылка, поиск, закрепления. */
 interface MessageApi {
 
     @POST("messages")
@@ -30,6 +30,12 @@ interface MessageApi {
 
     @DELETE("messages/{id}")
     suspend fun delete(@Path("id") messageId: String): JsonEnvelope
+
+    @DELETE("chats/{chat_id}/messages/{id}/admin")
+    suspend fun deleteForAll(
+        @Path("chat_id") chatId: String,
+        @Path("id") messageId: String
+    ): JsonEnvelope
 
     @POST("messages/{id}/forward")
     suspend fun forward(
@@ -57,4 +63,22 @@ interface MessageApi {
 
     @GET("messages/search")
     suspend fun search(@Query("q") query: String): JsonEnvelope
+
+    @GET("chats/{chat_id}/messages/search")
+    suspend fun searchInChat(
+        @Path("chat_id") chatId: String,
+        @Query("q") query: String
+    ): JsonEnvelope
+
+    @GET("chats/{chat_id}/pinned")
+    suspend fun pinned(
+        @Path("chat_id") chatId: String,
+        @Query("limit") limit: Int = 50
+    ): JsonEnvelope
+
+    @GET("chats/{chat_id}/media")
+    suspend fun media(
+        @Path("chat_id") chatId: String,
+        @Query("limit") limit: Int = 50
+    ): JsonEnvelope
 }

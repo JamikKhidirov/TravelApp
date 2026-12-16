@@ -7,4 +7,7 @@ interface NotificationRepository {
     suspend fun notifications(): KhResult<List<NotificationItem>>
     suspend fun unreadCount(): KhResult<Int>
     suspend fun markRead(ids: List<String>): KhResult<Unit>
+    suspend fun delete(id: String): KhResult<Unit>
+    suspend fun deleteAll(): KhResult<Unit>
+    suspend fun registerDevice(token: String): KhResult<Unit>
 }

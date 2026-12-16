@@ -80,11 +80,14 @@ interface GotravelBookingApi {
     @POST("api/v1/payments")
     suspend fun createPayment(@Body request: CreatePaymentRequest): GotravelResponse<PaymentDto>
 
+    @GET("api/v1/payments/{id}")
+    suspend fun getPayment(@Path("id") id: String): GotravelResponse<PaymentDto>
+
     @GET("api/v1/payments/order/{order_id}")
     suspend fun getPaymentsByOrder(
         @Path("order_id") orderId: String
     ): GotravelResponse<List<PaymentDto>>
 
     @POST("api/v1/payments/{id}/confirm")
-    suspend fun confirmPayment(@Path("id") id: String): GotravelResponse<PaymentDto>
+    suspend fun confirmPayment(@Path("id") id: String): GotravelResponse<MessageDto>
 }

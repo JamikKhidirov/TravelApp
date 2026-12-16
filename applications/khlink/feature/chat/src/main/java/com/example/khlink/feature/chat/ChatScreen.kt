@@ -15,8 +15,10 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +56,8 @@ import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -165,6 +169,13 @@ fun ChatScreen(
             .coerceAtLeast(0)
     }
 
+    LaunchedEffect(state.notice) {
+        state.notice?.let {
+            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+            viewModel.consumeNotice()
+        }
+    }
+
     LaunchedEffect(state.messages.size, state.peerTyping, state.error) {
         val lastMessage = state.messages.lastOrNull()
         val grew = state.messages.size > previousMessageCount
@@ -199,12 +210,8 @@ fun ChatScreen(
                 online = state.peerOnline,
                 isRealtimeOnline = state.isRealtimeOnline,
                 onBack = onBack,
-                onCall = {
-                    Toast.makeText(context, "Звонки появятся в следующем обновлении", Toast.LENGTH_SHORT).show()
-                },
-                onVideoCall = {
-                    Toast.makeText(context, "Видеозвонки появятся в следующем обновлении", Toast.LENGTH_SHORT).show()
-                }
+                onCall = { viewModel.startCall(video = false) },
+                onVideoCall = { viewModel.startCall(video = true) }
             )
 
             Box(modifier = Modifier.weight(1f)) {
@@ -278,7 +285,17 @@ fun ChatScreen(
                                                 ?.firstOrNull { it.id == message.senderId }
                                                 ?.shownName
                                                 .orEmpty()
-                                        }
+                                        },
+                                        onReply = { viewModel.replyTo(message) },
+                                        onEdit = if (message.isMine(state.currentUserId) &&
+                                            message.type == MessageType.TEXT && !message.isDeleted
+                                        ) {
+                                            { viewModel.editMessage(message) }
+                                        } else null,
+                                        onDelete = { viewModel.deleteMessage(message, forAll = false) },
+                                        onDeleteForAll = { viewModel.deleteMessage(message, forAll = true) },
+                                        onPin = { viewModel.togglePin(message) },
+                                        onReact = { emoji -> viewModel.toggleReaction(message, emoji) }
                                     )
                                 }
 
@@ -312,11 +329,14 @@ fun ChatScreen(
 
             ChatInputBar(
                 draft = state.draft,
+                replyTo = state.replyTo,
+                editing = state.editing,
                 isSending = state.isSending || state.isUploading,
                 isUploading = state.isUploading,
                 uploadingFileName = state.uploadingFileName,
                 onDraftChange = viewModel::onDraftChange,
                 onSend = viewModel::send,
+                onCancelReply = viewModel::cancelReply,
                 onAttach = {
                     if (state.isUploading || state.isSending) {
                         Toast.makeText(
@@ -551,13 +571,21 @@ private fun DayChip(day: String) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageBubble(
     message: Message,
     isMine: Boolean,
     showSender: Boolean,
-    senderFallback: String
+    senderFallback: String,
+    onReply: () -> Unit,
+    onEdit: (() -> Unit)?,
+    onDelete: () -> Unit,
+    onDeleteForAll: () -> Unit,
+    onPin: () -> Unit,
+    onReact: (String) -> Unit
 ) {
+    var menuOpen by remember(message.id) { mutableStateOf(false) }
     val bubbleShape = if (isMine) {
         RoundedCornerShape(
             topStart = 22.dp,
@@ -618,10 +646,98 @@ private fun MessageBubble(
                 )
             }
 
+            val replyPreview = message.replyPreview
+            if (!replyPreview.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                    modifier = Modifier.padding(bottom = 4.dp, start = 4.dp, end = 4.dp)
+                ) {
+                    Text(
+                        text = replyPreview,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Box {
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Ответить") },
+                        onClick = {
+                            menuOpen = false
+                            onReply()
+                        }
+                    )
+                    if (onEdit != null) {
+                        DropdownMenuItem(
+                            text = { Text("Изменить") },
+                            onClick = {
+                                menuOpen = false
+                                onEdit()
+                            }
+                        )
+                    }
+                    if (!message.isDeleted) {
+                        DropdownMenuItem(
+                            text = { Text(if (message.isPinned) "Открепить" else "Закрепить") },
+                            onClick = {
+                                menuOpen = false
+                                onPin()
+                            }
+                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf("👍", "❤️", "😂", "😮", "😢", "🔥").forEach { emoji ->
+                                Text(
+                                    text = emoji,
+                                    fontSize = 20.sp,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            menuOpen = false
+                                            onReact(emoji)
+                                        }
+                                        .padding(6.dp)
+                                )
+                            }
+                        }
+                    }
+                    if (isMine && !message.isDeleted) {
+                        DropdownMenuItem(
+                            text = { Text("Удалить у себя") },
+                            onClick = {
+                                menuOpen = false
+                                onDelete()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Удалить у всех") },
+                            onClick = {
+                                menuOpen = false
+                                onDeleteForAll()
+                            }
+                        )
+                    }
+                }
+            }
+
             Column(
                 modifier = Modifier
                     .clip(bubbleShape)
                     .background(background)
+                    .combinedClickable(
+                        onClick = { menuOpen = true },
+                        onLongClick = { menuOpen = true }
+                    )
                     .padding(
                         horizontal = if (message.type == MessageType.IMAGE) 5.dp else 13.dp,
                         vertical = if (message.type == MessageType.IMAGE) 5.dp else 9.dp
@@ -640,6 +756,23 @@ private fun MessageBubble(
                             vertical = if (message.type == MessageType.IMAGE) 2.dp else 0.dp
                         )
                 ) {
+                    if (message.isPinned) {
+                        Text(
+                            text = "📌 ",
+                            fontSize = 10.sp
+                        )
+                    }
+                    if (message.isEdited) {
+                        Text(
+                            text = "изм. ",
+                            fontSize = 10.sp,
+                            color = if (isMine) {
+                                Color.White.copy(alpha = 0.7f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
                     Text(
                         text = message.createdAt.asClock(),
                         fontSize = 10.sp,
@@ -673,7 +806,8 @@ private fun MessageBubble(
                     message.reactions.forEach { reaction ->
                         Surface(
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceVariant
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.clickable { onReact(reaction.emoji) }
                         ) {
                             Text(
                                 text = "${reaction.emoji} ${reaction.count}",
@@ -1034,11 +1168,14 @@ private fun ChatLoading() {
 @Composable
 private fun ChatInputBar(
     draft: String,
+    replyTo: Message?,
+    editing: Message?,
     isSending: Boolean,
     isUploading: Boolean,
     uploadingFileName: String?,
     onDraftChange: (String) -> Unit,
     onSend: () -> Unit,
+    onCancelReply: () -> Unit,
     onAttach: () -> Unit
 ) {
     Surface(
@@ -1047,6 +1184,35 @@ private fun ChatInputBar(
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 14.dp
     ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            val previewText = editing?.let { "Редактирование: ${it.text.take(80)}" }
+                ?: replyTo?.let { "Ответ: ${it.text.take(80)}" }
+            if (!previewText.isNullOrBlank()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 8.dp, top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = previewText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "Отмена",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clickable(onClick = onCancelReply)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1138,6 +1304,7 @@ private fun ChatInputBar(
                     )
                 }
             }
+        }
         }
     }
 }

@@ -15,7 +15,10 @@ data class User(
     val status: String? = null,
     val isOnline: Boolean = false,
     val lastSeen: String? = null,
-    val role: String? = null
+    val role: String? = null,
+    val emailVerified: Boolean = false,
+    val phoneVerified: Boolean = false,
+    val twoFactorEnabled: Boolean = false
 ) {
     val shownName: String
         get() = displayName.ifBlank { username }.ifBlank { "Пользователь" }

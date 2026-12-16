@@ -61,6 +61,10 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.coil.compose)
 
+    // Push-токен устройства для привязки к аккаунту GoTravel (/api/v1/devices/register).
+    implementation(platform("com.google.firebase:firebase-bom:34.11.0"))
+    implementation("com.google.firebase:firebase-messaging-ktx:24.1.2")
+
     implementation(project(":core:common"))
     implementation(project(":core:uikit"))
     implementation(project(":applications:TravelApp:core:network"))

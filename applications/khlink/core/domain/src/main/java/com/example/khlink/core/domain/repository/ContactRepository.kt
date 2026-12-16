@@ -10,4 +10,6 @@ interface ContactRepository {
     suspend fun accept(userId: String): KhResult<Unit>
     suspend fun remove(userId: String): KhResult<Unit>
     suspend fun block(userId: String): KhResult<Unit>
+    suspend fun unblock(userId: String): KhResult<Unit>
+    suspend fun sync(userIds: List<String>): KhResult<Int>
 }

@@ -28,6 +28,15 @@ data class RefreshRequest(
     @SerializedName("refresh_token") val refreshToken: String
 )
 
+data class LoginMfaRequest(
+    @SerializedName("mfa_token") val mfaToken: String,
+    val code: String
+)
+
+data class MfaCodeRequest(
+    val code: String
+)
+
 data class UpdateProfileRequest(
     @SerializedName("first_name") val firstName: String? = null,
     @SerializedName("last_name") val lastName: String? = null,

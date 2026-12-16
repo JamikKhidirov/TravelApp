@@ -23,11 +23,19 @@ data class AuthUiState(
     val isLoading: Boolean = false,
     val error: String? = null,
     val isSuccess: Boolean = false,
-    val userName: String? = null
+    val userName: String? = null,
+    /** Вход приостановлен на втором шаге: нужно ввести TOTP-код. */
+    val mfaRequired: Boolean = false,
+    val mfaToken: String? = null,
+    val mfaCode: String = ""
 ) {
     val canSubmit: Boolean
-        get() = email.contains("@") && password.length >= 6 &&
-            (mode == AuthMode.LOGIN || (firstName.isNotBlank() && lastName.isNotBlank()))
+        get() = if (mfaRequired) {
+            mfaCode.trim().length >= 6
+        } else {
+            email.contains("@") && password.length >= 6 &&
+                (mode == AuthMode.LOGIN || (firstName.isNotBlank() && lastName.isNotBlank()))
+        }
 }
 
 /**
@@ -54,9 +62,20 @@ class AuthViewModel @Inject constructor(
     fun onFirstNameChange(value: String) = _uiState.update { it.copy(firstName = value, error = null) }
     fun onLastNameChange(value: String) = _uiState.update { it.copy(lastName = value, error = null) }
     fun onPhoneChange(value: String) = _uiState.update { it.copy(phone = value, error = null) }
+    fun onMfaCodeChange(value: String) = _uiState.update {
+        it.copy(mfaCode = value.filter(Char::isDigit).take(6), error = null)
+    }
+
+    fun cancelMfa() = _uiState.update {
+        it.copy(mfaRequired = false, mfaToken = null, mfaCode = "", error = null)
+    }
 
     fun submit() {
         val state = _uiState.value
+        if (state.mfaRequired) {
+            submitMfa()
+            return
+        }
         if (!state.canSubmit || state.isLoading) return
 
         _uiState.update { it.copy(isLoading = true, error = null) }
@@ -74,9 +93,51 @@ class AuthViewModel @Inject constructor(
             }
 
             when (result) {
+                is GotravelResult.Success -> {
+                    val data = result.data
+                    if (data.mfaRequired == true && !data.mfaToken.isNullOrBlank()) {
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                mfaRequired = true,
+                                mfaToken = data.mfaToken,
+                                mfaCode = "",
+                                error = null,
+                                isSuccess = false
+                            )
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                isSuccess = true,
+                                userName = data.user?.firstName ?: data.user?.email
+                            )
+                        }
+                    }
+                }
+
+                is GotravelResult.Failure -> _uiState.update {
+                    it.copy(isLoading = false, error = result.message)
+                }
+            }
+        }
+    }
+
+    fun submitMfa() {
+        val state = _uiState.value
+        val mfaToken = state.mfaToken ?: return
+        if (state.isLoading || !state.canSubmit) return
+
+        _uiState.update { it.copy(isLoading = true, error = null) }
+        viewModelScope.launch {
+            when (val result = repository.loginMfa(mfaToken, state.mfaCode)) {
                 is GotravelResult.Success -> _uiState.update {
                     it.copy(
                         isLoading = false,
+                        mfaRequired = false,
+                        mfaToken = null,
+                        mfaCode = "",
                         isSuccess = true,
                         userName = result.data.user?.firstName ?: result.data.user?.email
                     )

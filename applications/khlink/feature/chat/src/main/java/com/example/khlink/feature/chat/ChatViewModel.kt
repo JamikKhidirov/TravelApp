@@ -4,17 +4,25 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.khlink.core.common.KhResult
-import com.example.khlink.core.domain.realtime.RealtimeService
 import com.example.khlink.core.common.asLastSeen
 import com.example.khlink.core.domain.model.Chat
 import com.example.khlink.core.domain.model.Message
-import com.example.khlink.core.domain.repository.AuthRepository
 import com.example.khlink.core.domain.model.MessageType
+import com.example.khlink.core.domain.realtime.RealtimeService
+import com.example.khlink.core.domain.repository.AuthRepository
+import com.example.khlink.core.domain.usecase.DeleteMessageForAllUseCase
+import com.example.khlink.core.domain.usecase.DeleteMessageUseCase
+import com.example.khlink.core.domain.usecase.EditMessageUseCase
 import com.example.khlink.core.domain.usecase.GetChatUseCase
 import com.example.khlink.core.domain.usecase.GetMessagesUseCase
 import com.example.khlink.core.domain.usecase.MarkChatReadUseCase
+import com.example.khlink.core.domain.usecase.PinMessageUseCase
+import com.example.khlink.core.domain.usecase.ReactMessageUseCase
+import com.example.khlink.core.domain.usecase.RemoveReactionUseCase
 import com.example.khlink.core.domain.usecase.SendMediaMessageUseCase
 import com.example.khlink.core.domain.usecase.SendMessageUseCase
+import com.example.khlink.core.domain.usecase.StartCallUseCase
+import com.example.khlink.core.domain.usecase.TypingUseCase
 import com.example.khlink.core.domain.usecase.UploadMediaUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -35,13 +43,17 @@ data class ChatUiState(
     val currentUserName: String = "",
     val currentUserAvatar: String? = null,
     val draft: String = "",
+    val replyTo: Message? = null,
+    val editing: Message? = null,
     val isLoading: Boolean = true,
     val isSending: Boolean = false,
     val isUploading: Boolean = false,
     val uploadingFileName: String? = null,
     val peerTyping: Boolean = false,
     val isRealtimeOnline: Boolean = false,
-    val error: String? = null
+    val isCallStarting: Boolean = false,
+    val error: String? = null,
+    val notice: String? = null
 ) {
     val headerTitle: String
         get() {
@@ -81,6 +93,14 @@ class ChatViewModel @Inject constructor(
     private val sendMediaMessageUseCase: SendMediaMessageUseCase,
     private val uploadMediaUseCase: UploadMediaUseCase,
     private val markChatReadUseCase: MarkChatReadUseCase,
+    private val typingUseCase: TypingUseCase,
+    private val editMessageUseCase: EditMessageUseCase,
+    private val deleteMessageUseCase: DeleteMessageUseCase,
+    private val deleteMessageForAllUseCase: DeleteMessageForAllUseCase,
+    private val reactMessageUseCase: ReactMessageUseCase,
+    private val removeReactionUseCase: RemoveReactionUseCase,
+    private val pinMessageUseCase: PinMessageUseCase,
+    private val startCallUseCase: StartCallUseCase,
     authRepository: AuthRepository,
     realtimeService: RealtimeService
 ) : ViewModel() {
@@ -101,6 +121,8 @@ class ChatViewModel @Inject constructor(
     private var loadJob: Job? = null
     private var reloadJob: Job? = null
     private var typingJob: Job? = null
+    private var typingIndicatorJob: Job? = null
+    private var lastTypingSentAt = 0L
 
     init {
         viewModelScope.launch {
@@ -131,21 +153,30 @@ class ChatViewModel @Inject constructor(
                 val type = event.type.lowercase()
                 val eventChatId = event.chatId
                 val belongsHere = eventChatId == null || eventChatId == chatId
+                val selfId = _uiState.value.currentUserId
 
                 if (type.contains("typing") && belongsHere) {
-                    _uiState.update { it.copy(peerTyping = true) }
-                    typingJob?.cancel()
-                    typingJob = viewModelScope.launch {
-                        delay(3_000)
-                        _uiState.update { state -> state.copy(peerTyping = false) }
+                    // Свои события печати не показываем как «печатает собеседник».
+                    if (event.userId != null && event.userId == selfId) return@collect
+                    val stopped = event.payload?.contains("\"typing\":false") == true ||
+                        event.payload?.contains("\"typing\": false") == true
+                    if (!stopped) {
+                        _uiState.update { it.copy(peerTyping = true) }
+                        typingJob?.cancel()
+                        typingJob = viewModelScope.launch {
+                            delay(3_000)
+                            _uiState.update { state -> state.copy(peerTyping = false) }
+                        }
                     }
                     return@collect
                 }
 
-                if ((type.contains("message") || type.contains("chat")) && belongsHere) {
+                val interesting = type.contains("message") || type.contains("chat") ||
+                    type == "profile.updated"
+                if (interesting && belongsHere) {
                     reloadJob?.cancel()
                     reloadJob = viewModelScope.launch {
-                        delay(500)
+                        delay(350)
                         load(showLoading = false)
                     }
                 }
@@ -161,6 +192,33 @@ class ChatViewModel @Inject constructor(
 
     fun onDraftChange(value: String) {
         _uiState.update { it.copy(draft = value) }
+        if (value.isNotBlank() && chatId.isNotBlank()) {
+            val now = System.currentTimeMillis()
+            if (now - lastTypingSentAt > 2_000L) {
+                lastTypingSentAt = now
+                viewModelScope.launch { typingUseCase(chatId) }
+            }
+        }
+    }
+
+    fun replyTo(message: Message) {
+        _uiState.update { it.copy(replyTo = message, editing = null, error = null) }
+    }
+
+    fun cancelReply() {
+        _uiState.update { it.copy(replyTo = null, editing = null) }
+    }
+
+    fun editMessage(message: Message) {
+        if (message.senderId != _uiState.value.currentUserId) return
+        _uiState.update {
+            it.copy(
+                editing = message,
+                replyTo = null,
+                draft = message.text,
+                error = null
+            )
+        }
     }
 
     fun send() {
@@ -168,10 +226,35 @@ class ChatViewModel @Inject constructor(
         val text = state.draft.trim()
         if (text.isBlank() || state.isSending || state.isUploading) return
 
+        val editing = state.editing
+        if (editing != null) {
+            viewModelScope.launch {
+                _uiState.update { it.copy(isSending = true, error = null) }
+                when (val result = editMessageUseCase(editing.id, text)) {
+                    is KhResult.Success -> _uiState.update { current ->
+                        current.copy(
+                            isSending = false,
+                            draft = "",
+                            editing = null,
+                            messages = current.messages.map { msg ->
+                                if (msg.id == editing.id) result.data else msg
+                            }
+                        )
+                    }
+
+                    is KhResult.Failure -> _uiState.update {
+                        it.copy(isSending = false, error = result.message)
+                    }
+                }
+            }
+            return
+        }
+
+        val replyId = state.replyTo?.id
         viewModelScope.launch {
             _uiState.update { it.copy(isSending = true, draft = "", error = null) }
 
-            when (val result = sendMessageUseCase(chatId, text)) {
+            when (val result = sendMessageUseCase(chatId, text, replyTo = replyId)) {
                 is KhResult.Success -> {
                     val sent = result.data.let { message ->
                         if (message.senderId.isBlank()) {
@@ -183,6 +266,7 @@ class ChatViewModel @Inject constructor(
                     _uiState.update { current ->
                         current.copy(
                             isSending = false,
+                            replyTo = null,
                             messages = normalizeMessages(
                                 current.messages.filterNot { it.id == sent.id } + sent
                             )
@@ -233,6 +317,7 @@ class ChatViewModel @Inject constructor(
             else -> state.draft.trim().ifBlank { fileName }
         }
         val safeName = fileName.ifBlank { "file" }
+        val replyId = state.replyTo?.id
 
         viewModelScope.launch {
             _uiState.update {
@@ -254,7 +339,8 @@ class ChatViewModel @Inject constructor(
                             chatId = chatId,
                             type = messageType,
                             text = caption,
-                            mediaUrl = uploadResult.data
+                            mediaUrl = uploadResult.data,
+                            replyTo = replyId
                         )
                     ) {
                         is KhResult.Failure -> _uiState.update {
@@ -276,6 +362,7 @@ class ChatViewModel @Inject constructor(
                             current.copy(
                                 isUploading = false,
                                 uploadingFileName = null,
+                                replyTo = null,
                                 draft = if (current.draft.trim() == caption) "" else current.draft,
                                 messages = normalizeMessages(
                                     current.messages.filterNot { it.id == sent.id } + sent
@@ -286,6 +373,81 @@ class ChatViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    fun deleteMessage(message: Message, forAll: Boolean = false) {
+        viewModelScope.launch {
+            val result = if (forAll) {
+                deleteMessageForAllUseCase(chatId, message.id)
+            } else {
+                deleteMessageUseCase(message.id)
+            }
+            when (result) {
+                is KhResult.Success -> load(showLoading = false)
+                is KhResult.Failure -> _uiState.update { it.copy(error = result.message) }
+            }
+        }
+    }
+
+    fun toggleReaction(message: Message, emoji: String) {
+        val me = _uiState.value.currentUserId
+        val mine = message.reactions.firstOrNull { it.emoji == emoji }
+            ?.users?.contains(me) == true
+        viewModelScope.launch {
+            val result = if (mine) {
+                removeReactionUseCase(message.id, emoji)
+            } else {
+                reactMessageUseCase(message.id, emoji)
+            }
+            when (result) {
+                is KhResult.Success -> load(showLoading = false)
+                is KhResult.Failure -> _uiState.update { it.copy(error = result.message) }
+            }
+        }
+    }
+
+    fun togglePin(message: Message) {
+        viewModelScope.launch {
+            when (val result = pinMessageUseCase(chatId, message.id, !message.isPinned)) {
+                is KhResult.Success -> _uiState.update {
+                    it.copy(
+                        notice = if (message.isPinned) "Сообщение откреплено" else "Сообщение закреплено"
+                    )
+                }.also { load(showLoading = false) }
+
+                is KhResult.Failure -> _uiState.update { it.copy(error = result.message) }
+            }
+        }
+    }
+
+    fun startCall(video: Boolean) {
+        val state = _uiState.value
+        if (state.isCallStarting || chatId.isBlank()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCallStarting = true, error = null) }
+            when (
+                val result = startCallUseCase(
+                    chatId = chatId,
+                    video = video,
+                    group = state.chat?.isGroup() == true
+                )
+            ) {
+                is KhResult.Success -> _uiState.update {
+                    it.copy(
+                        isCallStarting = false,
+                        notice = if (video) "Видеозвонок начат" else "Звонок начат"
+                    )
+                }
+
+                is KhResult.Failure -> _uiState.update {
+                    it.copy(isCallStarting = false, error = result.message)
+                }
+            }
+        }
+    }
+
+    fun consumeNotice() {
+        _uiState.update { it.copy(notice = null) }
     }
 
     fun dismissError() {
@@ -335,7 +497,15 @@ class ChatViewModel @Inject constructor(
             }
 
             if (messages != null) {
-                markChatReadUseCase(chatId)
+                val me = _uiState.value.currentUserId
+                val unreadIds = messages
+                    .filter { it.senderId.isNotBlank() && it.senderId != me }
+                    .filter { me == null || !it.readBy.contains(me) }
+                    .filterNot { it.isDeleted }
+                    .map { it.id }
+                if (unreadIds.isNotEmpty()) {
+                    markChatReadUseCase(chatId, unreadIds)
+                }
             }
         }
     }

@@ -46,6 +46,7 @@ dependencies {
     implementation(libs.hilt.android)
     kapt(libs.hilt.compiler)
     implementation(libs.androidx.hilt.navigation.compose)
+    implementation(libs.livekit.android)
     implementation(project(":applications:khlink:core:common"))
     implementation(project(":applications:khlink:core:domain"))
     implementation(project(":applications:khlink:core:designsystem"))

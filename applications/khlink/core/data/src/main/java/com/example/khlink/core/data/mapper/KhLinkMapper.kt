@@ -1,5 +1,30 @@
 package com.example.khlink.core.data.mapper
 
+import com.example.khlink.core.data.directory.UserDirectory
+import com.example.khlink.core.data.remote.dto.CallDto
+import com.example.khlink.core.data.remote.dto.ChatDto
+import com.example.khlink.core.data.remote.dto.MessageDto
+import com.example.khlink.core.data.remote.dto.NotificationDto
+import com.example.khlink.core.data.remote.dto.ReactionDto
+import com.example.khlink.core.data.remote.dto.UserDto
+import com.example.khlink.core.data.remote.dto.UserSettingsDto
+import com.example.khlink.core.domain.model.AuthSessionInfo
+import com.example.khlink.core.domain.model.CallIceConfig
+import com.example.khlink.core.domain.model.CallRecord
+import com.example.khlink.core.domain.model.Chat
+import com.example.khlink.core.domain.model.ChatType
+import com.example.khlink.core.domain.model.Contact
+import com.example.khlink.core.domain.model.DeviceInfo
+import com.example.khlink.core.domain.model.Message
+import com.example.khlink.core.domain.model.MessageReaction
+import com.example.khlink.core.domain.model.MessageType
+import com.example.khlink.core.domain.model.NotificationItem
+import com.example.khlink.core.domain.model.TwoFactorSetup
+import com.example.khlink.core.domain.model.User
+import com.example.khlink.core.domain.model.UserSettings
+import com.example.khlink.core.network.KhLinkConfig
+import com.example.khlink.core.network.SessionStore
+import com.example.khlink.core.network.asArrayOrNull
 import com.example.khlink.core.network.asObjectOrNull
 import com.example.khlink.core.network.boolAny
 import com.example.khlink.core.network.extractList
@@ -8,84 +33,98 @@ import com.example.khlink.core.network.intAny
 import com.example.khlink.core.network.normalized
 import com.example.khlink.core.network.objectAny
 import com.example.khlink.core.network.stringAny
-import com.example.khlink.core.data.remote.dto.CallDto
-import com.example.khlink.core.data.remote.dto.ChatDto
-import com.example.khlink.core.data.remote.dto.ContactDto
-import com.example.khlink.core.data.remote.dto.MessageDto
-import com.example.khlink.core.data.remote.dto.NotificationDto
-import com.example.khlink.core.data.remote.dto.ParticipantDto
-import com.example.khlink.core.data.remote.dto.ReactionDto
-import com.example.khlink.core.data.remote.dto.UserDto
-import com.example.khlink.core.data.remote.dto.UserSettingsDto
-import com.example.khlink.core.domain.model.CallRecord
-import com.example.khlink.core.domain.model.Chat
-import com.example.khlink.core.domain.model.ChatType
-import com.example.khlink.core.domain.model.Contact
-import com.example.khlink.core.domain.model.Message
-import com.example.khlink.core.domain.model.MessageReaction
-import com.example.khlink.core.domain.model.MessageType
-import com.example.khlink.core.domain.model.NotificationItem
-import com.example.khlink.core.domain.model.User
-import com.example.khlink.core.domain.model.UserSettings
 import com.google.gson.Gson
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
+import java.time.Duration
+import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Превращает «сырой» JSON сервера в доменные модели.
+ * Превращает JSON ответов Jeogram-Go в доменные модели.
  *
- * Swagger не фиксирует форму data, поэтому здесь несколько мягких правил:
- *  - объект может быть завёрнут в user/profile/chat/data;
- *  - список может лежать в items/chats/users/messages;
- *  - last_message иногда приходит строкой;
- *  - участники чата могут быть как UserDto, так и { user_id, user: {...} }.
+ * Контракт backend:
+ *  - конверт `{success, data, error, meta}`;
+ *  - `PublicUser` без bio/online/last_seen (статус аккаунта != присутствие);
+ *  - `PublicChat.participants` — массив UUID;
+ *  - `PublicMessage` c reply_to_id/reply_preview/reactions/pinned/edited_at/...;
+ *  - контакты и запросы — прямые массивы `[]PublicUser`;
+ *  - относительные ссылки на медиа/аватары достраиваются до [KhLinkConfig.baseUrl].
  */
 @Singleton
 class KhLinkMapper @Inject constructor(
-    private val gson: Gson
+    private val gson: Gson,
+    private val directory: UserDirectory,
+    private val sessionStore: SessionStore
 ) {
 
     data class SessionPayload(
         val accessToken: String?,
         val refreshToken: String?,
-        val user: User?
+        val user: User?,
+        val twoFactorRequired: Boolean = false,
+        val twoFactorToken: String? = null
     )
 
     // ------------------------------------------------------------------ user
 
-    fun user(element: JsonElement?): User? {
-        val normalized = element.normalized() ?: return null
-        if (normalized is JsonPrimitive && normalized.isString) return null
-        val obj = normalized.extractObject("user", "profile", "me", "data") ?: return null
-        return user(obj)
-    }
+    fun user(element: JsonElement?): User? = userFromElement(element)
 
     fun user(obj: JsonObject): User? {
-        val dto = runCatching { gson.fromJson(obj, UserDto::class.java) }.getOrNull() ?: return null
-        return user(dto, fallbackId = obj.stringAny("user_id"))
+        val nested = obj.objectAny("user", "profile", "me", "data")
+        val target = if (nested != null && obj.stringAny("id") == null) nested else obj
+        val dto = runCatching { gson.fromJson(target, UserDto::class.java) }.getOrNull()
+            ?: return null
+        return user(dto, fallbackId = target.stringAny("user_id"))
     }
 
     fun user(dto: UserDto?, fallbackId: String? = null): User? {
         dto ?: return null
         val id = dto.id ?: fallbackId ?: dto.username ?: return null
         val username = dto.username.orEmpty()
-        val display = dto.displayName?.takeIf { it.isNotBlank() } ?: username
-        return User(
+        val display = dto.displayName.orEmpty().ifBlank { username }
+        val fresh = User(
             id = id,
             username = username,
             displayName = display,
-            avatarUrl = dto.avatarUrl,
+            avatarUrl = absoluteUrl(dto.avatarUrl),
             email = dto.email,
             phone = dto.phone,
-            bio = dto.bio,
             status = dto.status,
-            isOnline = dto.isOnline ?: dto.online ?: false,
-            lastSeen = dto.lastSeen,
-            role = dto.role
+            // `status` в PublicUser — статус аккаунта (active/banned), а не онлайн.
+            isOnline = false,
+            role = dto.role,
+            emailVerified = dto.emailVerified ?: false,
+            phoneVerified = dto.phoneVerified ?: false,
+            twoFactorEnabled = dto.twoFactorEnabled ?: false
         )
+        return directory.put(fresh)
+    }
+
+    /** Разбирает элемент, который может быть UUID-строкой или объектом пользователя. */
+    fun userFromElement(element: JsonElement?): User? {
+        val normalized = element.normalized() ?: return null
+        if (normalized is JsonPrimitive && normalized.isString) {
+            val id = normalized.asString.trim()
+            if (id.isBlank()) return null
+            return directory.resolve(id)
+        }
+        val obj = normalized.asObjectOrNull() ?: return null
+        // Вложенный объект { user: {...} } / { user_id, user: {...} }.
+        val nested = obj.objectAny("user")
+        if (nested != null) {
+            val inner = runCatching { gson.fromJson(nested, UserDto::class.java) }.getOrNull()
+            val id = inner?.id ?: obj.stringAny("user_id")
+            user(inner, fallbackId = id)?.let { return it }
+        }
+        val dto = runCatching { gson.fromJson(obj, UserDto::class.java) }.getOrNull()
+        if (dto != null && (dto.id != null || dto.username != null)) {
+            user(dto, fallbackId = obj.stringAny("user_id"))?.let { return it }
+        }
+        val id = obj.stringAny("id", "user_id", "uuid")
+        return id?.let { directory.resolve(it) }
     }
 
     fun session(element: JsonElement?): SessionPayload {
@@ -99,26 +138,33 @@ class KhLinkMapper @Inject constructor(
             ?: tokenBlock?.stringAny("access_token", "token", "accessToken")
         val refresh = root.stringAny("refresh_token", "refreshToken")
             ?: tokenBlock?.stringAny("refresh_token", "refreshToken")
-        val user = user(root.objectAny("user", "profile") ?: root)
-        return SessionPayload(access, refresh, user)
+        val twoFactorRequired = root.boolAny("two_factor_required") ?: false
+        val twoFactorToken = root.stringAny("two_factor_token")
+        val user = root.objectAny("user", "profile")?.let { user(it) }
+            ?: if (access != null) user(root) else null
+        return SessionPayload(
+            accessToken = access,
+            refreshToken = refresh,
+            user = user,
+            twoFactorRequired = twoFactorRequired,
+            twoFactorToken = twoFactorToken
+        )
     }
 
     fun users(element: JsonElement?): List<User> =
         element.extractList("users", "items", "results")
-            .mapNotNull { participantUser(it) }
+            .mapNotNull { userFromElement(it) }
 
-    private fun participantUser(element: JsonElement): User? {
-        val obj = element.asObjectOrNull() ?: return null
-        val dto = runCatching { gson.fromJson(obj, ParticipantDto::class.java) }.getOrNull()
-        dto?.user?.let { return user(it) }
-        return user(
-            UserDto(
-                id = dto?.userId ?: dto?.id,
-                username = dto?.username,
-                displayName = dto?.displayName,
-                avatarUrl = dto?.avatarUrl
-            )
-        )
+    /** Массив UUID-строк (участники чата, read_by, reactions.users). */
+    fun ids(element: JsonElement?): List<String> {
+        val array = element.normalized()?.asArrayOrNull() ?: return emptyList()
+        return array.mapNotNull { item ->
+            when {
+                item is JsonPrimitive && item.isString -> item.asString.trim().takeIf { it.isNotBlank() }
+                item is JsonObject -> item.stringAny("id", "user_id", "uuid")
+                else -> null
+            }
+        }
     }
 
     // ------------------------------------------------------------------ chat
@@ -128,10 +174,9 @@ class KhLinkMapper @Inject constructor(
         val dto = runCatching { gson.fromJson(obj, ChatDto::class.java) }.getOrNull() ?: return null
         val id = dto.id ?: obj.stringAny("chat_id") ?: return null
 
-        val participants = dto.participants
-            ?.extractList("participants", "users", "items")
-            .orEmpty()
-            .mapNotNull { participantUser(it) }
+        val participantIds = parseChatParticipantIds(dto.participants ?: obj.get("participants"))
+        directory.putChatParticipants(id, participantIds)
+        val participants = participantIds.mapNotNull { directory.resolve(it) }
 
         val type = when (dto.type?.lowercase()) {
             "private", "direct", "personal" -> ChatType.PRIVATE
@@ -143,19 +188,38 @@ class KhLinkMapper @Inject constructor(
             id = id,
             type = type,
             title = dto.title.orEmpty(),
-            avatarUrl = dto.avatarUrl,
+            avatarUrl = absoluteUrl(dto.avatarUrl),
             participants = participants,
-            lastMessage = dto.lastMessage?.let { message(it, id) },
-            unreadCount = dto.unreadCount ?: 0,
-            isMuted = dto.isMuted ?: dto.muted ?: false,
-            isPinned = dto.isPinned ?: dto.pinned ?: false,
-            updatedAt = dto.updatedAt ?: dto.createdAt
+            encryption = dto.encryption ?: "none",
+            lastMessage = null,
+            unreadCount = 0,
+            isMuted = obj.boolAny("muted", "is_muted") ?: false,
+            isPinned = obj.boolAny("pinned", "is_pinned") ?: false,
+            updatedAt = obj.stringAny("updated_at") ?: dto.createdAt
         )
     }
 
     fun chats(element: JsonElement?, currentUserId: String?): List<Chat> =
         element.extractList("chats", "items", "results")
             .mapNotNull { chat(it, currentUserId) }
+
+    private fun parseChatParticipantIds(element: JsonElement?): List<String> {
+        val normalized = element.normalized() ?: return emptyList()
+        val array = normalized.asArrayOrNull() ?: return emptyList()
+        return array.mapNotNull { item ->
+            when {
+                item is JsonPrimitive && item.isString ->
+                    item.asString.trim().takeIf { it.isNotBlank() }
+                item is JsonObject -> {
+                    val nested = item.objectAny("user")
+                    item.stringAny("id", "user_id", "uuid")
+                        ?: nested?.stringAny("id")
+                        ?: item.stringAny("user_id")
+                }
+                else -> null
+            }
+        }.distinct()
+    }
 
     // --------------------------------------------------------------- message
 
@@ -171,13 +235,18 @@ class KhLinkMapper @Inject constructor(
         val obj = normalized.asObjectOrNull() ?: return null
         val dto = runCatching { gson.fromJson(obj, MessageDto::class.java) }.getOrNull() ?: return null
 
-        val senderDto = dto.sender?.asObjectOrNull()?.let {
+        val senderDto = obj.objectAny("sender")?.let {
             runCatching { gson.fromJson(it, UserDto::class.java) }.getOrNull()
         }
         val senderId = dto.senderId
             ?: senderDto?.id
             ?: obj.stringAny("sender_id", "user_id")
             ?: ""
+        val senderUser = senderDto?.let { user(it) }
+            ?: directory.resolve(senderId)?.takeIf {
+                it.displayName.isNotBlank() || it.username.isNotBlank()
+            }
+        val currentUserId = sessionStore.currentUserId.value
 
         val type = when (dto.type?.lowercase()) {
             "text" -> MessageType.TEXT
@@ -195,27 +264,46 @@ class KhLinkMapper @Inject constructor(
                 val reaction = runCatching { gson.fromJson(item, ReactionDto::class.java) }.getOrNull()
                     ?: return@mapNotNull null
                 val emoji = reaction.emoji ?: return@mapNotNull null
-                MessageReaction(emoji = emoji, count = reaction.count ?: 1)
+                val users = ids(reaction.users)
+                MessageReaction(
+                    emoji = emoji,
+                    count = reaction.count ?: users.size.coerceAtLeast(1),
+                    users = users
+                )
             }
             .groupBy { it.emoji }
-            .map { (emoji, list) -> MessageReaction(emoji, list.sumOf { it.count }) }
+            .map { (emoji, list) ->
+                MessageReaction(
+                    emoji = emoji,
+                    count = list.sumOf { it.count },
+                    users = list.flatMap { it.users }.distinct()
+                )
+            }
 
+        val readBy = ids(dto.readBy)
+        val deletedForAll = !dto.deletedForAllAt.isNullOrBlank()
         return Message(
             id = dto.id ?: "msg-${dto.createdAt}-${dto.text.hashCode()}",
             chatId = dto.chatId ?: fallbackChatId.orEmpty(),
             senderId = senderId,
-            senderName = senderDto?.displayName?.takeIf { it.isNotBlank() }
-                ?: senderDto?.username
+            senderName = senderUser?.shownName?.takeIf { it.isNotBlank() }
                 ?: obj.stringAny("sender_name", "sender_username"),
-            senderAvatar = senderDto?.avatarUrl ?: obj.stringAny("sender_avatar"),
+            senderAvatar = senderUser?.avatarUrl ?: absoluteUrl(obj.stringAny("sender_avatar")),
             type = type,
             text = dto.text.orEmpty(),
-            mediaUrl = dto.mediaUrl,
-            durationSec = dto.durationSec,
-            replyTo = dto.replyTo,
-            createdAt = dto.createdAt ?: dto.updatedAt,
-            isRead = dto.isRead ?: (dto.status == "read"),
-            isDeleted = dto.isDeleted ?: false,
+            mediaUrl = absoluteUrl(dto.mediaUrl),
+            replyTo = dto.replyToId,
+            replyPreview = dto.replyPreview,
+            createdAt = dto.createdAt,
+            isRead = if (readBy.isNotEmpty()) currentUserId != null && readBy.contains(currentUserId)
+            else dto.status == "read",
+            isDeleted = deletedForAll,
+            isEdited = !dto.editedAt.isNullOrBlank() || (dto.editVersion ?: 0) > 0,
+            isPinned = dto.pinned == true,
+            deletedForAllAt = dto.deletedForAllAt,
+            scheduledAt = dto.scheduledAt,
+            status = dto.status,
+            readBy = readBy,
             reactions = reactions
         )
     }
@@ -227,20 +315,12 @@ class KhLinkMapper @Inject constructor(
     // --------------------------------------------------------------- contact
 
     fun contact(element: JsonElement?): Contact? {
-        val obj = element.extractObject("contact", "data") ?: return null
-        val dto = runCatching { gson.fromJson(obj, ContactDto::class.java) }.getOrNull() ?: return null
-        val user = dto.user?.let { user(it) } ?: user(
-            UserDto(
-                id = dto.userId ?: dto.id,
-                username = dto.username,
-                displayName = dto.displayName,
-                avatarUrl = dto.avatarUrl,
-                isOnline = dto.isOnline,
-                online = dto.online,
-                status = dto.status
-            )
-        )
-        return user?.let { Contact(user = it, addedAt = dto.createdAt) }
+        val normalized = element.normalized() ?: return null
+        val obj = normalized.asObjectOrNull()
+        // Контакт может прийти как прямой PublicUser или как запись { user: PublicUser, created_at }.
+        val nestedUser = obj?.objectAny("user", "contact")
+        val user = if (nestedUser != null) user(nestedUser) else userFromElement(normalized)
+        return user?.let { Contact(user = it, addedAt = obj?.stringAny("created_at", "added_at")) }
     }
 
     fun contacts(element: JsonElement?): List<Contact> =
@@ -253,29 +333,45 @@ class KhLinkMapper @Inject constructor(
         val obj = element.extractObject("call", "data") ?: return null
         val dto = runCatching { gson.fromJson(obj, CallDto::class.java) }.getOrNull() ?: return null
         val id = dto.id ?: return null
-        val peer = dto.participants
-            ?.extractList("participants", "users", "items")
-            .orEmpty()
-            .mapNotNull { participantUser(it) }
-            .firstOrNull()
+        val currentUserId = sessionStore.currentUserId.value
+        val peer = directory.peer(dto.chatId.orEmpty(), currentUserId)
+            ?: directory.chatPeers(dto.chatId.orEmpty(), currentUserId).firstOrNull()
 
-        val direction = dto.direction?.lowercase()
-        val missed = dto.isMissed ?: (dto.status?.lowercase() == "missed")
+        val direction = obj.stringAny("direction")?.lowercase()
+        val isIncoming = when {
+            direction != null -> direction != "outgoing"
+            !dto.initiator.isNullOrBlank() && currentUserId != null ->
+                dto.initiator != currentUserId
+            else -> true
+        }
+        val isMissed = obj.boolAny("is_missed") ?: (dto.status?.lowercase() == "missed")
         return CallRecord(
             id = id,
-            peerName = dto.peerName ?: peer?.shownName ?: "Собеседник",
-            peerAvatar = dto.peerAvatar ?: peer?.avatarUrl,
+            chatId = dto.chatId,
+            peerName = obj.stringAny("peer_name") ?: peer?.shownName ?: "Собеседник",
+            peerAvatar = absoluteUrl(obj.stringAny("peer_avatar")) ?: peer?.avatarUrl,
             isVideo = dto.type?.lowercase() == "video",
-            isIncoming = direction != "outgoing",
-            isMissed = missed,
-            startedAt = dto.startedAt ?: dto.createdAt,
-            durationSec = dto.durationSec
+            isIncoming = isIncoming,
+            isMissed = isMissed,
+            startedAt = dto.startedAt,
+            durationSec = durationSeconds(dto.startedAt, dto.endedAt),
+            status = dto.status,
+            recordingUrl = absoluteUrl(dto.recordingUrl)
         )
     }
 
     fun calls(element: JsonElement?): List<CallRecord> =
         element.extractList("calls", "items", "history", "results")
             .mapNotNull { call(it) }
+
+    private fun durationSeconds(start: String?, end: String?): Int? {
+        if (start.isNullOrBlank() || end.isNullOrBlank()) return null
+        return runCatching {
+            val a = Instant.parse(start)
+            val b = Instant.parse(end)
+            Duration.between(a, b).seconds.coerceAtLeast(0).toInt()
+        }.getOrNull()
+    }
 
     // ---------------------------------------------------------- notifications
 
@@ -286,9 +382,11 @@ class KhLinkMapper @Inject constructor(
         return NotificationItem(
             id = id,
             title = dto.title?.takeIf { it.isNotBlank() } ?: dto.type ?: "Уведомление",
-            body = dto.body?.takeIf { it.isNotBlank() } ?: dto.text.orEmpty(),
+            body = dto.body?.takeIf { it.isNotBlank() } ?: obj.stringAny("text").orEmpty(),
             type = dto.type,
-            isRead = dto.isRead ?: false,
+            chatId = dto.chatId,
+            messageId = dto.messageId,
+            isRead = dto.read ?: obj.boolAny("is_read") ?: false,
             createdAt = dto.createdAt
         )
     }
@@ -304,15 +402,31 @@ class KhLinkMapper @Inject constructor(
         val dto = runCatching { gson.fromJson(obj, UserSettingsDto::class.java) }.getOrNull() ?: return null
         return UserSettings(
             theme = dto.theme ?: "system",
-            language = dto.language ?: "ru",
+            language = dto.language ?: "en",
             notificationsEnabled = dto.notificationsEnabled ?: true,
             onlineVisible = dto.onlineVisible ?: true
         )
     }
 
+    // ---------------------------------------------------------------- presence
+
+    /** GET /user/presence → `{"online": {"<uuid>": true/false}}`. */
+    fun presence(element: JsonElement?): Map<String, Boolean> {
+        val root = element.normalized()?.asObjectOrNull() ?: return emptyMap()
+        val map = root.objectAny("online") ?: root
+        val result = LinkedHashMap<String, Boolean>()
+        for ((key, value) in map.entrySet()) {
+            if (key == "online") continue
+            if (value is JsonPrimitive) {
+                result[key] = runCatching { value.asBoolean }.getOrNull() ?: false
+            }
+        }
+        return result
+    }
+
     /**
      * Достаёт ссылку на загруженный файл из ответа /media/upload.
-     * Сервер может вернуть строку, {url}, {media_url}, {path} или только {id}.
+     * Jeogram-Go возвращает `{id, url, type}`; поддерживаем и строку/старые формы.
      */
     fun uploadedMediaUrl(element: JsonElement?): String? {
         val normalized = element.normalized() ?: return null
@@ -332,6 +446,66 @@ class KhLinkMapper @Inject constructor(
     fun unreadCount(element: JsonElement?): Int =
         element.normalized()?.let { element -> element.intValueCompat() } ?: 0
 
+    // ------------------------------------------------------------- account extras
+
+    fun authSessions(element: JsonElement?): List<AuthSessionInfo> =
+        element.extractList("sessions", "items", "results").mapNotNull { item ->
+            val dto = runCatching {
+                gson.fromJson(item, com.example.khlink.core.data.remote.dto.AuthSessionInfoDto::class.java)
+            }.getOrNull() ?: return@mapNotNull null
+            val id = dto.id ?: dto.deviceId ?: dto.createdAt ?: return@mapNotNull null
+            AuthSessionInfo(
+                id = id,
+                deviceInfo = dto.deviceInfo,
+                ipAddress = dto.ipAddress,
+                userAgent = dto.userAgent,
+                createdAt = dto.createdAt,
+                expiresAt = dto.expiresAt,
+                revoked = dto.revoked ?: false,
+                current = dto.current ?: false
+            )
+        }
+
+    fun twoFactorSetup(element: JsonElement?): TwoFactorSetup? {
+        val obj = element.extractObject("data", "2fa") ?: return null
+        val dto = runCatching {
+            gson.fromJson(obj, com.example.khlink.core.data.remote.dto.EnableTwoFactorResponse::class.java)
+        }.getOrNull() ?: return null
+        if (dto.secret.isNullOrBlank() && dto.otpauthUrl.isNullOrBlank()) return null
+        return TwoFactorSetup(secret = dto.secret, otpauthUrl = dto.otpauthUrl)
+    }
+
+    fun devices(element: JsonElement?): List<DeviceInfo> =
+        element.extractList("devices", "items", "results").mapNotNull { item ->
+            val dto = runCatching {
+                gson.fromJson(item, com.example.khlink.core.data.remote.dto.DeviceTokenDto::class.java)
+            }.getOrNull() ?: return@mapNotNull null
+            DeviceInfo(
+                platform = dto.platform.orEmpty(),
+                deviceModel = dto.deviceModel,
+                osVersion = dto.osVersion,
+                appVersion = dto.appVersion,
+                updatedAt = dto.updatedAt ?: dto.createdAt
+            )
+        }
+
+    fun iceConfig(element: JsonElement?): CallIceConfig? {
+        val obj = element.extractObject("data", "ice") ?: return null
+        val servers = obj.get("ice_servers")?.asArrayOrNull()?.mapNotNull { item ->
+            val o = item.asObjectOrNull() ?: return@mapNotNull null
+            o.entrySet().associate { (key, value) ->
+                key to when {
+                    value is JsonPrimitive -> if (value.isBoolean) value.asBoolean else value.asString
+                    else -> value.toString()
+                }
+            }
+        }.orEmpty()
+        return CallIceConfig(
+            iceServers = servers,
+            recordingEnabled = obj.boolAny("recording_enabled") ?: false
+        )
+    }
+
     private fun JsonElement.intValueCompat(): Int? {
         if (this is JsonObject) return intAny("count", "unread", "value", "total")
         if (this is JsonPrimitive) {
@@ -339,5 +513,12 @@ class KhLinkMapper @Inject constructor(
                 ?: runCatching { asString.toInt() }.getOrNull()
         }
         return null
+    }
+
+    fun absoluteUrl(raw: String?): String? {
+        val value = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        if (value.startsWith("http://") || value.startsWith("https://")) return value
+        val base = KhLinkConfig.baseUrl.let { if (it.endsWith("/")) it else "$it/" }
+        return base + value.trimStart('/')
     }
 }

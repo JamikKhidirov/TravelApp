@@ -82,7 +82,7 @@ class ToursViewModel @Inject constructor(
                 is GotravelResult.Success -> {
                     val pageData = result.data
                     _uiState.update { current ->
-                        state.copy(
+                        current.copy(
                             total = pageData.total,
                             paging = PagingState(
                                 items = if (reset) pageData.items else current.paging.items + pageData.items,

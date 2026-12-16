@@ -6,12 +6,16 @@ import com.example.khlink.core.common.KhResult
 import com.example.khlink.core.domain.model.Chat
 import com.example.khlink.core.domain.model.Contact
 import com.example.khlink.core.domain.model.User
+import com.example.khlink.core.domain.repository.AuthRepository
 import com.example.khlink.core.domain.usecase.AcceptContactUseCase
 import com.example.khlink.core.domain.usecase.AddContactUseCase
+import com.example.khlink.core.domain.usecase.BlockContactUseCase
 import com.example.khlink.core.domain.usecase.GetContactRequestsUseCase
 import com.example.khlink.core.domain.usecase.GetContactsUseCase
+import com.example.khlink.core.domain.usecase.RemoveContactUseCase
 import com.example.khlink.core.domain.usecase.SearchUsersUseCase
 import com.example.khlink.core.domain.usecase.StartPrivateChatUseCase
+import com.example.khlink.core.domain.usecase.UnblockContactUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -31,19 +35,23 @@ data class ContactsUiState(
     val isSearching: Boolean = false,
     val searchError: String? = null,
     val pendingUserId: String? = null,
+    val currentUserId: String? = null,
+    val loadError: String? = null,
     val error: String? = null,
     val notice: String? = null,
     val openedChat: Chat? = null
 ) {
     fun visibleContacts(): List<Contact> =
         contacts
+            .filter { it.user.id != currentUserId }
             .filter { !onlyOnline || it.user.isOnline }
             .sortedWith(
                 compareByDescending<Contact> { it.user.isOnline }
                     .thenBy { it.user.shownName.lowercase() }
             )
 
-    fun visibleRequests(): List<Contact> = requests
+    fun visibleRequests(): List<Contact> =
+        requests.filter { it.user.id != currentUserId }
 }
 
 @HiltViewModel
@@ -52,17 +60,35 @@ class ContactsViewModel @Inject constructor(
     private val getContactRequestsUseCase: GetContactRequestsUseCase,
     private val addContactUseCase: AddContactUseCase,
     private val acceptContactUseCase: AcceptContactUseCase,
+    private val removeContactUseCase: RemoveContactUseCase,
+    private val blockContactUseCase: BlockContactUseCase,
+    private val unblockContactUseCase: UnblockContactUseCase,
     private val searchUsersUseCase: SearchUsersUseCase,
-    private val startPrivateChatUseCase: StartPrivateChatUseCase
+    private val startPrivateChatUseCase: StartPrivateChatUseCase,
+    authRepository: AuthRepository
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(ContactsUiState())
+    private val _uiState = MutableStateFlow(
+        ContactsUiState(currentUserId = authRepository.currentUserId.value)
+    )
     val uiState = _uiState.asStateFlow()
 
     private var loadJob: Job? = null
     private var searchJob: Job? = null
 
     init {
+        viewModelScope.launch {
+            authRepository.currentUserId.collect { id ->
+                _uiState.update { current ->
+                    current.copy(
+                        currentUserId = id,
+                        contacts = current.contacts.filter { it.user.id != id },
+                        requests = current.requests.filter { it.user.id != id },
+                        foundUsers = current.foundUsers.filter { it.id != id }
+                    )
+                }
+            }
+        }
         load(showLoading = true)
     }
 
@@ -110,8 +136,10 @@ class ContactsViewModel @Inject constructor(
                     if (current.query.trim() != trimmed) {
                         current
                     } else {
+                        val selfId = current.currentUserId ?: _uiState.value.currentUserId
                         current.copy(
-                            foundUsers = result.data,
+                            // Jeogram-Go возвращает и самого себя — убираем из выдачи.
+                            foundUsers = result.data.filter { it.id != selfId },
                             isSearching = false,
                             searchError = null
                         )
@@ -136,8 +164,15 @@ class ContactsViewModel @Inject constructor(
         _uiState.update { it.copy(onlyOnline = !it.onlyOnline) }
     }
 
+    private fun isSelf(userId: String): Boolean =
+        userId.isNotBlank() && userId == _uiState.value.currentUserId
+
     fun addContact(userId: String) {
         if (_uiState.value.pendingUserId != null) return
+        if (isSelf(userId)) {
+            _uiState.update { it.copy(error = "Нельзя добавить самого себя в контакты") }
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(pendingUserId = userId, error = null) }
             when (val result = addContactUseCase(userId)) {
@@ -183,8 +218,73 @@ class ContactsViewModel @Inject constructor(
         }
     }
 
+    fun removeContact(userId: String) {
+        if (_uiState.value.pendingUserId != null) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(pendingUserId = userId, error = null) }
+            when (val result = removeContactUseCase(userId)) {
+                is KhResult.Success -> _uiState.update {
+                    it.copy(
+                        pendingUserId = null,
+                        contacts = it.contacts.filterNot { c -> c.user.id == userId },
+                        notice = "Контакт удалён"
+                    )
+                }
+
+                is KhResult.Failure -> _uiState.update {
+                    it.copy(pendingUserId = null, error = result.message)
+                }
+            }
+        }
+    }
+
+    fun blockUser(userId: String) {
+        if (_uiState.value.pendingUserId != null) return
+        if (isSelf(userId)) {
+            _uiState.update { it.copy(error = "Нельзя заблокировать самого себя") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(pendingUserId = userId, error = null) }
+            when (val result = blockContactUseCase(userId)) {
+                is KhResult.Success -> _uiState.update {
+                    it.copy(
+                        pendingUserId = null,
+                        contacts = it.contacts.filterNot { c -> c.user.id == userId },
+                        requests = it.requests.filterNot { r -> r.user.id == userId },
+                        notice = "Пользователь заблокирован"
+                    )
+                }
+
+                is KhResult.Failure -> _uiState.update {
+                    it.copy(pendingUserId = null, error = result.message)
+                }
+            }
+        }
+    }
+
+    fun unblockUser(userId: String) {
+        if (_uiState.value.pendingUserId != null) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(pendingUserId = userId, error = null) }
+            when (val result = unblockContactUseCase(userId)) {
+                is KhResult.Success -> _uiState.update {
+                    it.copy(pendingUserId = null, notice = "Пользователь разблокирован")
+                }
+
+                is KhResult.Failure -> _uiState.update {
+                    it.copy(pendingUserId = null, error = result.message)
+                }
+            }
+        }
+    }
+
     fun openChat(userId: String) {
         if (_uiState.value.pendingUserId != null) return
+        if (isSelf(userId)) {
+            _uiState.update { it.copy(error = "Нельзя создать чат с самим собой") }
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(pendingUserId = userId, error = null) }
             when (val result = startPrivateChatUseCase(userId)) {
@@ -218,15 +318,19 @@ class ContactsViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     isLoading = showLoading && it.contacts.isEmpty(),
+                    loadError = null,
                     error = null
                 )
             }
 
             val contactsResult = getContactsUseCase()
             val requestsResult = getContactRequestsUseCase()
+            val selfId = _uiState.value.currentUserId
 
             val contacts = (contactsResult as? KhResult.Success)?.data
+                ?.filter { it.user.id != selfId }
             val requests = (requestsResult as? KhResult.Success)?.data
+                ?.filter { it.user.id != selfId }
 
             val error = when {
                 contacts != null -> null
@@ -240,7 +344,8 @@ class ContactsViewModel @Inject constructor(
                     contacts = contacts ?: current.contacts,
                     requests = requests ?: current.requests,
                     isLoading = false,
-                    error = error
+                    loadError = error,
+                    error = null
                 )
             }
         }

@@ -35,6 +35,7 @@ material3 = "1.4.0"
 foundationVersion = "1.10.1"
 workRuntimeKtx = "2.11.0"
 leakcanary = "1.0.0"
+livekit = "2.32.0"
 
 [libraries]
 androidx-compose-material-icons-extended = { module = "androidx.compose.material:material-icons-extended", version.ref = "materialIconsExtended" }
@@ -82,6 +83,7 @@ androidx-foundation = { group = "androidx.compose.foundation", name = "foundatio
 play-services-location = { module = "com.google.android.gms:play-services-location", version.ref = "playServicesLocation" }
 retrofit = { module = "com.squareup.retrofit2:retrofit", version.ref = "retrofit" }
 leakcanary = { group = "com.android.tools.studio.leakcanary", name = "leakcanary", version.ref = "leakcanary" }
+livekit-android = { module = "io.livekit:livekit-android", version.ref = "livekit" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

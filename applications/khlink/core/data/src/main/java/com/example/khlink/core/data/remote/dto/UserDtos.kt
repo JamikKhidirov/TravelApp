@@ -2,6 +2,7 @@ package com.example.khlink.core.data.remote.dto
 
 import com.google.gson.annotations.SerializedName
 
+/** Публичное представление пользователя Jeogram-Go (PublicUser). */
 data class UserDto(
     val id: String? = null,
     val username: String? = null,
@@ -9,20 +10,20 @@ data class UserDto(
     @SerializedName("avatar_url") val avatarUrl: String? = null,
     val email: String? = null,
     val phone: String? = null,
-    val bio: String? = null,
+    @SerializedName("email_verified") val emailVerified: Boolean? = null,
+    @SerializedName("phone_verified") val phoneVerified: Boolean? = null,
+    @SerializedName("two_factor_enabled") val twoFactorEnabled: Boolean? = null,
+    /** Статус аккаунта (active/banned), а не присутствие. */
     val status: String? = null,
-    @SerializedName("is_online") val isOnline: Boolean? = null,
-    val online: Boolean? = null,
-    @SerializedName("last_seen") val lastSeen: String? = null,
     val role: String? = null,
     @SerializedName("created_at") val createdAt: String? = null
 )
 
+/** PUT /user/profile: backend принимает только эти три поля. */
 data class UpdateProfileRequest(
     @SerializedName("display_name") val displayName: String? = null,
     @SerializedName("username") val username: String? = null,
-    @SerializedName("avatar_url") val avatarUrl: String? = null,
-    val bio: String? = null
+    @SerializedName("avatar_url") val avatarUrl: String? = null
 )
 
 data class UserSettingsDto(
@@ -47,9 +48,14 @@ data class BlockRequest(
     @SerializedName("user_id") val userId: String
 )
 
-data class PresenceDto(
-    @SerializedName("user_id") val userId: String? = null,
-    val online: Boolean? = null,
-    @SerializedName("is_online") val isOnline: Boolean? = null,
-    @SerializedName("last_seen") val lastSeen: String? = null
+/** Элемент GET /user/devices. */
+data class DeviceTokenDto(
+    val platform: String? = null,
+    @SerializedName("device_model") val deviceModel: String? = null,
+    @SerializedName("os_version") val osVersion: String? = null,
+    @SerializedName("app_version") val appVersion: String? = null,
+    val locale: String? = null,
+    val timezone: String? = null,
+    @SerializedName("created_at") val createdAt: String? = null,
+    @SerializedName("updated_at") val updatedAt: String? = null
 )

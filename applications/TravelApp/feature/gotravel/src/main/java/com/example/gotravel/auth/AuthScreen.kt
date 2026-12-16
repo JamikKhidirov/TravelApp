@@ -27,6 +27,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,7 +68,11 @@ fun AuthScreen(
             .background(MaterialTheme.colorScheme.background),
         topBar = {
             GotravelTopBar(
-                title = if (uiState.mode == AuthMode.LOGIN) "Вход" else "Регистрация",
+                title = when {
+                    uiState.mfaRequired -> "Двухфакторная аутентификация"
+                    uiState.mode == AuthMode.LOGIN -> "Вход"
+                    else -> "Регистрация"
+                },
                 onBack = onBack
             )
         }
@@ -84,77 +89,103 @@ fun AuthScreen(
         ) {
             AuthHeroCard(isLogin = uiState.mode == AuthMode.LOGIN)
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                FilterChip(
-                    selected = uiState.mode == AuthMode.LOGIN,
-                    onClick = { viewModel.onModeChange(AuthMode.LOGIN) },
-                    label = { Text("Вход") },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
+            if (uiState.mfaRequired) {
+                Text(
+                    text = "На аккаунте включена двухфакторная аутентификация. " +
+                        "Введите 6-значный код из приложения-аутентификатора.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                OutlinedTextField(
+                    value = uiState.mfaCode,
+                    onValueChange = viewModel::onMfaCodeChange,
+                    label = { Text("Код подтверждения") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                TextButton(
+                    onClick = viewModel::cancelMfa,
+                    enabled = !uiState.isLoading
+                ) {
+                    Text("Назад ко входу")
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    FilterChip(
+                        selected = uiState.mode == AuthMode.LOGIN,
+                        onClick = { viewModel.onModeChange(AuthMode.LOGIN) },
+                        label = { Text("Вход") },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
+                        )
                     )
-                )
-                FilterChip(
-                    selected = uiState.mode == AuthMode.REGISTER,
-                    onClick = { viewModel.onModeChange(AuthMode.REGISTER) },
-                    label = { Text("Регистрация") },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
+                    FilterChip(
+                        selected = uiState.mode == AuthMode.REGISTER,
+                        onClick = { viewModel.onModeChange(AuthMode.REGISTER) },
+                        label = { Text("Регистрация") },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
+                        )
                     )
-                )
-            }
+                }
 
-            OutlinedTextField(
-                value = uiState.email,
-                onValueChange = viewModel::onEmailChange,
-                label = { Text("Email") },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            OutlinedTextField(
-                value = uiState.password,
-                onValueChange = viewModel::onPasswordChange,
-                label = { Text("Пароль (минимум 6 символов)") },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            if (uiState.mode == AuthMode.REGISTER) {
                 OutlinedTextField(
-                    value = uiState.firstName,
-                    onValueChange = viewModel::onFirstNameChange,
-                    label = { Text("Имя") },
+                    value = uiState.email,
+                    onValueChange = viewModel::onEmailChange,
+                    label = { Text("Email") },
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     modifier = Modifier.fillMaxWidth()
                 )
+
                 OutlinedTextField(
-                    value = uiState.lastName,
-                    onValueChange = viewModel::onLastNameChange,
-                    label = { Text("Фамилия") },
+                    value = uiState.password,
+                    onValueChange = viewModel::onPasswordChange,
+                    label = { Text("Пароль (минимум 6 символов)") },
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
-                    value = uiState.phone,
-                    onValueChange = viewModel::onPhoneChange,
-                    label = { Text("Телефон (необязательно)") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    modifier = Modifier.fillMaxWidth()
-                )
+
+                if (uiState.mode == AuthMode.REGISTER) {
+                    OutlinedTextField(
+                        value = uiState.firstName,
+                        onValueChange = viewModel::onFirstNameChange,
+                        label = { Text("Имя") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = uiState.lastName,
+                        onValueChange = viewModel::onLastNameChange,
+                        label = { Text("Фамилия") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = uiState.phone,
+                        onValueChange = viewModel::onPhoneChange,
+                        label = { Text("Телефон (необязательно)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
 
             if (uiState.error != null) {
@@ -173,7 +204,11 @@ fun AuthScreen(
 
             Box(modifier = Modifier.fillMaxWidth()) {
                 MainButton(
-                    textButton = if (uiState.mode == AuthMode.LOGIN) "Войти" else "Создать аккаунт",
+                    textButton = when {
+                        uiState.mfaRequired -> "Подтвердить код"
+                        uiState.mode == AuthMode.LOGIN -> "Войти"
+                        else -> "Создать аккаунт"
+                    },
                     onClickButton = viewModel::submit,
                     modifier = Modifier
                         .fillMaxWidth()

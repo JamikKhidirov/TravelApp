@@ -29,7 +29,7 @@ class ApiExecutor @Inject constructor(
         val envelope = block()
         if (!envelope.success) {
             KhResult.Failure(
-                message = envelope.error?.message?.takeIf { it.isNotBlank() } ?: DEFAULT_ERROR,
+                message = translateBackendError(envelope.error?.message) ?: DEFAULT_ERROR,
                 code = envelope.error?.code
             )
         } else {
@@ -39,7 +39,7 @@ class ApiExecutor @Inject constructor(
                 KhResult.Success(value)
             } else {
                 KhResult.Failure(
-                    message = envelope.error?.message?.takeIf { it.isNotBlank() }
+                    message = translateBackendError(envelope.error?.message)
                         ?: "Сервер вернул пустой ответ",
                     code = envelope.error?.code
                 )
@@ -76,7 +76,7 @@ class ApiExecutor @Inject constructor(
             KhResult.Success(Unit)
         } else {
             KhResult.Failure(
-                message = envelope.error?.message?.takeIf { it.isNotBlank() } ?: DEFAULT_ERROR,
+                message = translateBackendError(envelope.error?.message) ?: DEFAULT_ERROR,
                 code = envelope.error?.code
             )
         }
@@ -95,7 +95,7 @@ class ApiExecutor @Inject constructor(
         is UnknownHostException -> "Сервер недоступен. Проверьте адрес и Wi-Fi."
         is SocketTimeoutException -> "Сервер не отвечает. Попробуйте ещё раз."
         is HttpException -> {
-            val parsedMessage = parseHttpError(throwable)?.first.orEmpty()
+            val parsedMessage = translateBackendError(parseHttpError(throwable)?.first).orEmpty()
             if (parsedMessage.isNotBlank()) {
                 parsedMessage
             } else when (throwable.code()) {
@@ -111,6 +111,70 @@ class ApiExecutor @Inject constructor(
 
         is IOException -> "Нет соединения с интернетом."
         else -> throwable.message?.takeIf { it.isNotBlank() } ?: DEFAULT_ERROR
+    }
+
+    /**
+     * Переводит типовые английские ошибки Jeogram-Go на русский.
+     * Если совпадения нет — возвращает исходный текст (или null для пустого).
+     */
+    fun translateBackendError(raw: String?): String? {
+        val message = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val lower = message.lowercase()
+        return when {
+            lower.contains("cannot add yourself") || lower.contains("add yourself to contacts") ->
+                "Нельзя добавить самого себя в контакты"
+            lower.contains("cannot block yourself") || lower.contains("block yourself") ->
+                "Нельзя заблокировать самого себя"
+            lower.contains("cannot create chat with yourself") || lower.contains("chat with yourself") ->
+                "Нельзя создать чат с самим собой"
+            lower.contains("already in contacts") || lower.contains("already contacts") ||
+                lower.contains("contact already exists") || lower.contains("already friends") ->
+                "Пользователь уже в контактах"
+            lower.contains("request already sent") || lower.contains("already requested") ->
+                "Заявка уже отправлена"
+            lower.contains("user not found") -> "Пользователь не найден"
+            lower.contains("chat not found") -> "Чат не найден"
+            lower.contains("message not found") -> "Сообщение не найдено"
+            lower.contains("call not found") -> "Звонок не найден"
+            lower.contains("notification not found") -> "Уведомление не найдено"
+            lower.contains("not a participant") || lower.contains("not a member") ->
+                "Вы не участник этого чата"
+            lower.contains("invalid credentials") || lower.contains("invalid email or password") ||
+                lower.contains("wrong password") || lower.contains("invalid password") ->
+                "Неверный email или пароль"
+            lower.contains("user already exists") || lower.contains("email already exists") ||
+                lower.contains("email already registered") || lower.contains("email already in use") ->
+                "Пользователь с таким email уже существует"
+            lower.contains("username already") || lower.contains("username is taken") ||
+                lower.contains("username taken") ->
+                "Этот username уже занят"
+            lower.contains("invalid verification code") || lower.contains("invalid code") ||
+                lower.contains("invalid otp") || lower.contains("invalid token code") ||
+                lower.contains("invalid two-factor") || lower.contains("invalid 2fa") ->
+                "Неверный код подтверждения"
+            lower.contains("token expired") || lower.contains("expired token") ||
+                lower.contains("invalid token") || lower.contains("unauthorized") ->
+                "Сессия истекла. Войдите снова."
+            lower.contains("email not verified") -> "Сначала подтвердите email"
+            lower.contains("phone not verified") -> "Сначала подтвердите телефон"
+            lower.contains("user blocked") || lower.contains("blocked you") ->
+                "Пользователь ограничил переписку"
+            lower.contains("you are blocked") || lower.contains("you have been blocked") ->
+                "Вы заблокированы"
+            lower.contains("two_factor") || lower.contains("two-factor") ||
+                lower.contains("2fa required") -> "Требуется код двухфакторной аутентификации"
+            lower.contains("validator") || lower.contains("validation failed") ||
+                lower.contains("required") && lower.contains("field") ->
+                "Проверьте введённые данные"
+            lower.contains("text is required") -> "Введите текст сообщения"
+            lower.contains("media_url is required") -> "Сначала прикрепите файл"
+            lower.contains("too many requests") || lower.contains("rate limit") ->
+                "Слишком много запросов. Подождите немного"
+            lower.contains("forbidden") || lower.contains("permission denied") ||
+                lower.contains("access denied") -> "Нет доступа к этому действию"
+            lower.contains("bad request") -> "Некорректный запрос"
+            else -> message
+        }
     }
 
     private fun parseHttpError(exception: HttpException): Pair<String?, String?>? = runCatching {

@@ -2,6 +2,7 @@ package com.example.khlink.core.data.remote.api
 
 import com.example.khlink.core.network.JsonEnvelope
 import com.example.khlink.core.data.remote.dto.AddContactRequest
+import com.example.khlink.core.data.remote.dto.SyncContactsRequest
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
@@ -25,6 +26,12 @@ interface ContactApi {
 
     @DELETE("contacts/{user_id}")
     suspend fun remove(@Path("user_id") userId: String): JsonEnvelope
+
+    @GET("contacts/{user_id}")
+    suspend fun contact(@Path("user_id") userId: String): JsonEnvelope
+
+    @POST("contacts/sync")
+    suspend fun sync(@Body request: SyncContactsRequest): JsonEnvelope
 
     @POST("contacts/{user_id}/block")
     suspend fun block(@Path("user_id") userId: String): JsonEnvelope

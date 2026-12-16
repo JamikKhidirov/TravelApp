@@ -40,3 +40,15 @@ class BlockContactUseCase @Inject constructor(
 ) {
     suspend operator fun invoke(userId: String): KhResult<Unit> = repository.block(userId)
 }
+
+class UnblockContactUseCase @Inject constructor(
+    private val repository: ContactRepository
+) {
+    suspend operator fun invoke(userId: String): KhResult<Unit> = repository.unblock(userId)
+}
+
+class SyncContactsUseCase @Inject constructor(
+    private val repository: ContactRepository
+) {
+    suspend operator fun invoke(userIds: List<String>): KhResult<Int> = repository.sync(userIds)
+}

@@ -8,6 +8,7 @@ data class Chat(
     val title: String = "",
     val avatarUrl: String? = null,
     val participants: List<User> = emptyList(),
+    val encryption: String = "none",
     val lastMessage: Message? = null,
     val unreadCount: Int = 0,
     val isMuted: Boolean = false,
@@ -25,4 +26,6 @@ data class Chat(
         avatarUrl ?: peer(currentUserId)?.avatarUrl
 
     fun isGroup(): Boolean = type == ChatType.GROUP
+
+    fun isE2ee(): Boolean = encryption.equals("e2ee", ignoreCase = true)
 }

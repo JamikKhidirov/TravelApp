@@ -2,24 +2,40 @@ package com.example.gotravel.data
 
 import com.example.network.gotravel.auth.GotravelTokenStore
 import com.example.network.gotravel.dto.AddToCartRequest
+import com.example.network.gotravel.dto.AuthEventDto
 import com.example.network.gotravel.dto.AuthResultDto
+import com.example.network.gotravel.dto.BlockDeviceRequest
 import com.example.network.gotravel.dto.CartDto
+import com.example.network.gotravel.dto.ChangePasswordRequest
 import com.example.network.gotravel.dto.CheckoutRequest
+import com.example.network.gotravel.dto.CreatePaymentRequest
 import com.example.network.gotravel.dto.CreateReviewRequest
 import com.example.network.gotravel.dto.DestinationDto
+import com.example.network.gotravel.dto.DeviceTokenDto
 import com.example.network.gotravel.dto.DevicesDto
+import com.example.network.gotravel.dto.LoginMfaRequest
 import com.example.network.gotravel.dto.LoginRequest
+import com.example.network.gotravel.dto.MfaCodeRequest
+import com.example.network.gotravel.dto.MfaSetupDto
+import com.example.network.gotravel.dto.MfaStatusDto
 import com.example.network.gotravel.dto.OrderDto
+import com.example.network.gotravel.dto.OrderStatusRequest
+import com.example.network.gotravel.dto.PaymentDto
+import com.example.network.gotravel.dto.RegisterDeviceTokenRequest
 import com.example.network.gotravel.dto.RegisterRequest
 import com.example.network.gotravel.dto.ReviewDto
 import com.example.network.gotravel.dto.SecuritySummaryDto
+import com.example.network.gotravel.dto.SessionIpsDto
 import com.example.network.gotravel.dto.SessionsDto
 import com.example.network.gotravel.dto.SourceDto
 import com.example.network.gotravel.dto.TicketDto
+import com.example.network.gotravel.dto.TokenPairDto
 import com.example.network.gotravel.dto.TourDto
+import com.example.network.gotravel.dto.TrustDeviceRequest
 import com.example.network.gotravel.dto.UpdateCartItemRequest
 import com.example.network.gotravel.dto.UpdateProfileRequest
 import com.example.network.gotravel.dto.UserDto
+import com.example.network.gotravel.realtime.GotravelRealtimeClient
 import com.example.network.gotravel.result.GotravelPage
 import com.example.network.gotravel.result.GotravelResult
 import com.example.network.gotravel.result.gotravelAction
@@ -39,11 +55,11 @@ import javax.inject.Singleton
  * ЕДИНАЯ точка входа в GoTravel API для экранов.
  *
  * Каждый домен идёт в свой интерфейс (чистое разделение):
- *  - [GotravelAuthApi]      — регистрация, логин, профиль
+ *  - [GotravelAuthApi]      — регистрация, логин/MFA, профиль, сессии
  *  - [GotravelTravelApi]    — направления, туры, ваучеры, пакеты города
  *  - [GotravelTicketsApi]   — билеты
  *  - [GotravelBookingApi]   — корзина, заказы, оплата
- *  - [GotravelSecurityApi]  — сессии, устройства, история входов
+ *  - [GotravelSecurityApi]  — сессии, устройства, история входов, push-токены
  *  - [GotravelReviewsApi]   — отзывы
  *  - [GotravelSystemApi]    — health, источники каталога
  *
@@ -58,7 +74,8 @@ class GotravelRepository @Inject constructor(
     private val securityApi: GotravelSecurityApi,
     private val reviewsApi: GotravelReviewsApi,
     private val systemApi: GotravelSystemApi,
-    private val tokenStore: GotravelTokenStore
+    private val tokenStore: GotravelTokenStore,
+    val realtime: GotravelRealtimeClient
 ) {
 
     /** Есть ли сохранённый access_token (значит, «мы вошли»). */
@@ -71,6 +88,14 @@ class GotravelRepository @Inject constructor(
     suspend fun login(email: String, password: String): GotravelResult<AuthResultDto> {
         val result = gotravelCall {
             authApi.login(LoginRequest(email = email.trim(), password = password))
+        }
+        return saveSession(result)
+    }
+
+    /** Завершение входа при включённой MFA: обмен mfa_token + 6-значного кода на токены. */
+    suspend fun loginMfa(mfaToken: String, code: String): GotravelResult<AuthResultDto> {
+        val result = gotravelCall {
+            authApi.loginMfa(LoginMfaRequest(mfaToken = mfaToken, code = code.trim()))
         }
         return saveSession(result)
     }
@@ -107,6 +132,22 @@ class GotravelRepository @Inject constructor(
         }
     }
 
+    /** Выход со всех устройств. При keepCurrent=true текущая сессия остаётся. */
+    suspend fun logoutAll(keepCurrent: Boolean = false): GotravelResult<Unit> {
+        val result = gotravelAction {
+            authApi.logoutAll(keepCurrent = true.takeIf { keepCurrent })
+        }
+        if (!keepCurrent) tokenStore.clear()
+        return when (result) {
+            is GotravelResult.Success -> GotravelResult.Success(Unit)
+            is GotravelResult.Failure -> result
+        }
+    }
+
+    /** Завершить все сессии, кроме текущей. */
+    suspend fun logoutOthers(): GotravelResult<Unit> =
+        gotravelAction { authApi.logoutOthers() }
+
     suspend fun getProfile(): GotravelResult<UserDto> = gotravelCall { authApi.getProfile() }
 
     suspend fun updateProfile(
@@ -122,6 +163,31 @@ class GotravelRepository @Inject constructor(
             )
         )
     }
+
+    /** Смена пароля. Сервер отзывает остальные сессии, текущая остаётся. */
+    suspend fun changePassword(oldPassword: String, newPassword: String): GotravelResult<Unit> =
+        gotravelAction {
+            authApi.changePassword(
+                ChangePasswordRequest(
+                    oldPassword = oldPassword,
+                    newPassword = newPassword
+                )
+            )
+        }
+
+    // --- MFA (TOTP) ---
+
+    suspend fun mfaStatus(): GotravelResult<MfaStatusDto> =
+        gotravelCall { authApi.mfaStatus() }
+
+    suspend fun mfaSetup(): GotravelResult<MfaSetupDto> =
+        gotravelCall { authApi.mfaSetup() }
+
+    suspend fun mfaEnable(code: String): GotravelResult<Unit> =
+        gotravelAction { authApi.mfaEnable(MfaCodeRequest(code.trim())) }
+
+    suspend fun mfaDisable(code: String): GotravelResult<Unit> =
+        gotravelAction { authApi.mfaDisable(MfaCodeRequest(code.trim())) }
 
     // -----------------------------------------------------------------------
     // КАТАЛОГ
@@ -218,7 +284,7 @@ class GotravelRepository @Inject constructor(
         }
 
     // -----------------------------------------------------------------------
-    // КОРЗИНА / ЗАКАЗЫ
+    // КОРЗИНА / ЗАКАЗЫ / ОПЛАТА
     // -----------------------------------------------------------------------
 
     suspend fun getCart(): GotravelResult<CartDto> = gotravelCall { bookingApi.getCart() }
@@ -245,8 +311,41 @@ class GotravelRepository @Inject constructor(
     suspend fun getOrders(page: Int): GotravelResult<GotravelPage<OrderDto>> =
         gotravelList { bookingApi.getOrders(page = page, pageSize = PAGE_SIZE) }
 
+    suspend fun getOrder(orderId: String): GotravelResult<OrderDto> =
+        gotravelCall { bookingApi.getOrder(orderId) }
+
     suspend fun cancelOrder(orderId: String): GotravelResult<Unit> =
         gotravelAction { bookingApi.cancelOrder(orderId) }
+
+    suspend fun updateOrderStatus(orderId: String, status: String): GotravelResult<Unit> =
+        gotravelAction {
+            bookingApi.updateOrderStatus(orderId, OrderStatusRequest(status))
+        }
+
+    suspend fun createPayment(
+        orderId: String,
+        amount: Double,
+        currency: String = "USD",
+        provider: String = "stripe"
+    ): GotravelResult<PaymentDto> = gotravelCall {
+        bookingApi.createPayment(
+            CreatePaymentRequest(
+                orderId = orderId,
+                amount = amount,
+                currency = currency,
+                provider = provider
+            )
+        )
+    }
+
+    suspend fun getPayment(paymentId: String): GotravelResult<PaymentDto> =
+        gotravelCall { bookingApi.getPayment(paymentId) }
+
+    suspend fun getPaymentsByOrder(orderId: String): GotravelResult<List<PaymentDto>> =
+        gotravelCall { bookingApi.getPaymentsByOrder(orderId) }
+
+    suspend fun confirmPayment(paymentId: String): GotravelResult<Unit> =
+        gotravelAction { bookingApi.confirmPayment(paymentId) }
 
     // -----------------------------------------------------------------------
     // БЕЗОПАСНОСТЬ
@@ -261,8 +360,52 @@ class GotravelRepository @Inject constructor(
     suspend fun getDevices(): GotravelResult<DevicesDto> =
         gotravelCall { securityApi.getDevices() }
 
+    suspend fun getSessionIps(sessionId: String): GotravelResult<SessionIpsDto> =
+        gotravelCall { securityApi.getSessionIps(sessionId) }
+
     suspend fun revokeSession(sessionId: String): GotravelResult<Unit> =
         gotravelAction { securityApi.revokeSession(sessionId) }
+
+    suspend fun trustDevice(deviceId: String, trusted: Boolean): GotravelResult<Unit> =
+        gotravelAction {
+            securityApi.trustDevice(deviceId, TrustDeviceRequest(trusted = trusted))
+        }
+
+    suspend fun blockDevice(deviceId: String, blocked: Boolean): GotravelResult<Unit> =
+        gotravelAction {
+            securityApi.blockDevice(deviceId, BlockDeviceRequest(blocked = blocked))
+        }
+
+    suspend fun deleteDevice(deviceId: String): GotravelResult<Unit> =
+        gotravelAction { securityApi.deleteDevice(deviceId) }
+
+    suspend fun getLoginHistory(
+        limit: Int = 50,
+        offset: Int = 0
+    ): GotravelResult<GotravelPage<AuthEventDto>> =
+        gotravelList { securityApi.getLoginHistory(limit = limit, offset = offset) }
+
+    // --- push-токены ---
+
+    suspend fun registerPushDevice(
+        token: String,
+        platform: String = "android",
+        appVersion: String? = null
+    ): GotravelResult<DeviceTokenDto> = gotravelCall {
+        securityApi.registerPushDevice(
+            RegisterDeviceTokenRequest(
+                platform = platform,
+                token = token,
+                appVersion = appVersion
+            )
+        )
+    }
+
+    suspend fun getPushDevices(): GotravelResult<List<DeviceTokenDto>> =
+        gotravelCall { securityApi.getPushDevices() }
+
+    suspend fun unregisterPushDevice(token: String): GotravelResult<Unit> =
+        gotravelAction { securityApi.unregisterPushDevice(token) }
 
     // -----------------------------------------------------------------------
     // СИСТЕМА
@@ -285,13 +428,18 @@ class GotravelRepository @Inject constructor(
     // -----------------------------------------------------------------------
 
     /**
-     * После успешного login/register кладём токены в хранилище,
+     * После успешного login/register/MFA кладём токены в хранилище,
      * чтобы интерсептор начал подставлять Authorization в следующие запросы.
+     * Ответ mfa_required токенов не содержит — сессию не сохраняем.
      */
     private fun saveSession(result: GotravelResult<AuthResultDto>): GotravelResult<AuthResultDto> {
         if (result is GotravelResult.Success) {
-            val tokens = result.data.tokens
-            if (tokens != null) {
+            val data = result.data
+            val tokens = data.tokens ?: data.token
+                ?.takeIf { it.isNotBlank() }
+                ?.let { TokenPairDto(accessToken = it) }
+            val access = tokens?.accessToken ?: tokens?.token
+            if (tokens != null && !access.isNullOrBlank()) {
                 tokenStore.saveTokens(tokens)
             }
         }

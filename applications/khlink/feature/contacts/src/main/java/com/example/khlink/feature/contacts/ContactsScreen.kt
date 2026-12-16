@@ -22,12 +22,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -35,7 +40,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -123,12 +130,9 @@ fun ContactsScreen(
             }
         }
 
-        if (state.error != null && state.contacts.isNotEmpty()) {
+        if (state.error != null) {
             item(key = "error") {
-                KhErrorBanner(
-                    message = state.error.orEmpty(),
-                    onRetry = viewModel::refresh
-                )
+                KhErrorBanner(message = state.error.orEmpty())
             }
         }
 
@@ -199,12 +203,12 @@ fun ContactsScreen(
             items(count = 7, key = { "contact-shimmer-$it" }) {
                 ContactSkeleton()
             }
-        } else if (state.error != null && state.contacts.isEmpty()) {
+        } else if (state.loadError != null && state.contacts.isEmpty()) {
             item(key = "load-error") {
                 KhEmptyState(
                     icon = Icons.Default.ErrorOutline,
                     title = "Не удалось загрузить контакты",
-                    subtitle = state.error.orEmpty(),
+                    subtitle = state.loadError.orEmpty(),
                     actionText = "Повторить",
                     onAction = viewModel::refresh
                 )
@@ -233,7 +237,9 @@ fun ContactsScreen(
                 ContactRow(
                     contact = contact,
                     pending = state.pendingUserId == contact.user.id,
-                    onOpenChat = { viewModel.openChat(contact.user.id) }
+                    onOpenChat = { viewModel.openChat(contact.user.id) },
+                    onRemove = { viewModel.removeContact(contact.user.id) },
+                    onBlock = { viewModel.blockUser(contact.user.id) }
                 )
             }
         }
@@ -333,9 +339,12 @@ private fun StatPill(label: String, value: String, accent: Boolean = false) {
 private fun ContactRow(
     contact: Contact,
     pending: Boolean,
-    onOpenChat: () -> Unit
+    onOpenChat: () -> Unit,
+    onRemove: () -> Unit,
+    onBlock: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
+    var menuOpen by remember { mutableStateOf(false) }
     val user = contact.user
     Row(
         modifier = Modifier
@@ -402,6 +411,43 @@ private fun ContactRow(
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(19.dp)
                 )
+            }
+            Box {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .clickable { menuOpen = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = "Действия",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Удалить из контактов") },
+                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onRemove()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Заблокировать") },
+                        leadingIcon = { Icon(Icons.Default.Block, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onBlock()
+                        }
+                    )
+                }
             }
         }
     }

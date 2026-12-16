@@ -4,7 +4,8 @@ enum class MessageType { TEXT, VOICE, IMAGE, VIDEO, DOCUMENT, UNKNOWN }
 
 data class MessageReaction(
     val emoji: String,
-    val count: Int = 1
+    val count: Int = 1,
+    val users: List<String> = emptyList()
 )
 
 data class Message(
@@ -18,9 +19,16 @@ data class Message(
     val mediaUrl: String? = null,
     val durationSec: Int? = null,
     val replyTo: String? = null,
+    val replyPreview: String? = null,
     val createdAt: String? = null,
     val isRead: Boolean = false,
     val isDeleted: Boolean = false,
+    val isEdited: Boolean = false,
+    val isPinned: Boolean = false,
+    val deletedForAllAt: String? = null,
+    val scheduledAt: String? = null,
+    val status: String? = null,
+    val readBy: List<String> = emptyList(),
     val reactions: List<MessageReaction> = emptyList()
 ) {
     fun isMine(currentUserId: String?): Boolean =

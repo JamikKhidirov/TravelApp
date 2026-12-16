@@ -35,7 +35,7 @@ data class ProfileUiState(
     val editVisible: Boolean = false,
     val editDisplayName: String = "",
     val editUsername: String = "",
-    val editBio: String = "",
+    val editAvatarUrl: String = "",
     val loggedOut: Boolean = false
 ) {
     val displayName: String
@@ -51,9 +51,6 @@ data class ProfileUiState(
 
     val email: String
         get() = user?.email.orEmpty()
-
-    val bio: String
-        get() = user?.bio.orEmpty()
 }
 
 @HiltViewModel
@@ -111,7 +108,7 @@ class ProfileViewModel @Inject constructor(
                 editDisplayName = state.user?.displayName.orEmpty()
                     .ifBlank { state.currentUserName },
                 editUsername = state.user?.username.orEmpty(),
-                editBio = state.user?.bio.orEmpty(),
+                editAvatarUrl = state.user?.avatarUrl.orEmpty(),
                 error = null
             )
         }
@@ -129,8 +126,8 @@ class ProfileViewModel @Inject constructor(
         _uiState.update { it.copy(editUsername = value) }
     }
 
-    fun onEditBio(value: String) {
-        _uiState.update { it.copy(editBio = value) }
+    fun onEditAvatarUrl(value: String) {
+        _uiState.update { it.copy(editAvatarUrl = value) }
     }
 
     fun saveProfile() {
@@ -153,8 +150,7 @@ class ProfileViewModel @Inject constructor(
             when (val result = updateProfileUseCase(
                 displayName = displayName,
                 username = username.ifBlank { null },
-                avatarUrl = null,
-                bio = state.editBio.trim().ifBlank { null }
+                avatarUrl = state.editAvatarUrl.trim().ifBlank { null }
             )) {
                 is KhResult.Success -> _uiState.update {
                     it.copy(

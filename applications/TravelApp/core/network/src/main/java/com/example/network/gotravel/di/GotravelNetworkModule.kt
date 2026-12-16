@@ -6,6 +6,7 @@ import com.example.network.gotravel.GotravelConfig
 import com.example.network.gotravel.auth.GotravelTokenStore
 import com.example.network.gotravel.auth.GotravelTokenStoreImpl
 import com.example.network.gotravel.interceptors.GotravelAuthInterceptor
+import com.example.network.gotravel.realtime.GotravelRealtimeClient
 import com.example.network.gotravel.service.GotravelAuthApi
 import com.example.network.gotravel.service.GotravelAdminApi
 import com.example.network.gotravel.service.GotravelBookingApi
@@ -51,7 +52,7 @@ object GotravelNetworkModule {
     fun provideGotravelOkHttpClient(
         tokenStore: GotravelTokenStore
     ): OkHttpClient = OkHttpClient.Builder()
-        .addInterceptor(GotravelAuthInterceptor(tokenStore))
+        .addInterceptor(GotravelAuthInterceptor(tokenStore, GotravelConfig.baseUrl))
         .addInterceptor(
             HttpLoggingInterceptor().apply {
                 level = HttpLoggingInterceptor.Level.BODY
@@ -72,10 +73,16 @@ object GotravelNetworkModule {
     fun provideGotravelRetrofit(
         @GotravelApi client: OkHttpClient
     ): Retrofit = Retrofit.Builder()
-        .baseUrl("http://192.168.31.15:8080/")
+        .baseUrl(GotravelConfig.baseUrl)
         .client(client)
         .addConverterFactory(GsonConverterFactory.create())
         .build()
+
+    @Provides
+    @Singleton
+    fun provideGotravelRealtimeClient(
+        @GotravelApi client: OkHttpClient
+    ): GotravelRealtimeClient = GotravelRealtimeClient(client)
 
     // --- по одному провайдеру на каждый домен ---
 
