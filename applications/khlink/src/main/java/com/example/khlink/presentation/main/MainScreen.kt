@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.example.khlink.core.designsystem.components.KhBottomBar
 import com.example.khlink.core.designsystem.components.KhTabItem
 import com.example.khlink.core.domain.model.Chat
+import com.example.khlink.feature.calls.CallLaunch
 import com.example.khlink.feature.calls.CallsScreen
 import com.example.khlink.feature.chats.ChatsScreen
 import com.example.khlink.feature.contacts.ContactsScreen
@@ -37,6 +38,7 @@ fun MainScreen(
     versionName: String,
     serverUrl: String,
     onOpenChat: (Chat) -> Unit,
+    onOpenCall: (CallLaunch) -> Unit = {},
     onLoggedOut: () -> Unit
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(TAB_CHATS) }
@@ -81,7 +83,7 @@ fun MainScreen(
                     onOpenChat = onOpenChat
                 )
 
-                TAB_CALLS -> CallsScreen()
+                TAB_CALLS -> CallsScreen(onOpenCall = onOpenCall)
 
                 TAB_PROFILE -> ProfileScreen(
                     versionName = versionName,

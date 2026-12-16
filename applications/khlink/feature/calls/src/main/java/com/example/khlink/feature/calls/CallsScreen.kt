@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -63,11 +64,22 @@ import com.example.khlink.core.domain.model.CallRecord
 
 @Composable
 fun CallsScreen(
+    onOpenCall: (CallLaunch) -> Unit = {},
     viewModel: CallsViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val calls = state.visibleCalls()
     val context = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        viewModel.effects.collect { effect ->
+            when (effect) {
+                is CallsEffect.OpenCall -> onOpenCall(effect.launch)
+                is CallsEffect.ShowNotice ->
+                    Toast.makeText(context, effect.message, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -79,7 +91,7 @@ fun CallsScreen(
             CallsHeader(
                 total = state.calls.size,
                 missed = state.calls.count { it.isMissed },
-                onRefresh = viewModel::refresh
+                onRefresh = { viewModel.onIntent(CallsIntent.Refresh) }
             )
         }
 
@@ -93,12 +105,12 @@ fun CallsScreen(
                 KhChip(
                     text = "Все звонки",
                     selected = state.filter == CallFilter.ALL,
-                    onClick = { viewModel.onFilterChange(CallFilter.ALL) }
+                    onClick = { viewModel.onIntent(CallsIntent.FilterChanged(CallFilter.ALL)) }
                 )
                 KhChip(
                     text = "Пропущенные",
                     selected = state.filter == CallFilter.MISSED,
-                    onClick = { viewModel.onFilterChange(CallFilter.MISSED) }
+                    onClick = { viewModel.onIntent(CallsIntent.FilterChanged(CallFilter.MISSED)) }
                 )
             }
         }
@@ -107,7 +119,7 @@ fun CallsScreen(
             item(key = "error") {
                 KhErrorBanner(
                     message = state.error.orEmpty(),
-                    onRetry = viewModel::refresh
+                    onRetry = { viewModel.onIntent(CallsIntent.Refresh) }
                 )
             }
         }
@@ -126,7 +138,7 @@ fun CallsScreen(
                         title = "Не удалось загрузить историю",
                         subtitle = state.error.orEmpty(),
                         actionText = "Повторить",
-                        onAction = viewModel::refresh
+                        onAction = { viewModel.onIntent(CallsIntent.Refresh) }
                     )
                 }
             }
@@ -148,9 +160,9 @@ fun CallsScreen(
                         },
                         onAction = {
                             if (state.filter == CallFilter.MISSED) {
-                                viewModel.onFilterChange(CallFilter.ALL)
+                                viewModel.onIntent(CallsIntent.FilterChanged(CallFilter.ALL))
                             } else {
-                                viewModel.refresh()
+                                viewModel.onIntent(CallsIntent.Refresh)
                             }
                         }
                     )
@@ -161,12 +173,9 @@ fun CallsScreen(
                 items(calls, key = { it.id }) { call ->
                     CallRow(
                         call = call,
+                        isStarting = state.isStartingCall && state.startingCallId == call.id,
                         onCall = {
-                            Toast.makeText(
-                                context,
-                                "Звонки появятся в следующем обновлении",
-                                Toast.LENGTH_SHORT
-                            ).show()
+                            viewModel.onIntent(CallsIntent.CallClicked(call))
                         }
                     )
                 }
@@ -261,6 +270,7 @@ private fun CallStat(label: String, value: String, accent: Boolean = false) {
 @Composable
 private fun CallRow(
     call: CallRecord,
+    isStarting: Boolean,
     onCall: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -281,7 +291,12 @@ private fun CallRow(
             .padding(horizontal = 12.dp, vertical = 2.dp)
             .pressScale(interaction, pressedScale = 0.98f)
             .clip(RoundedCornerShape(20.dp))
-            .clickable(interactionSource = interaction, indication = null, onClick = onCall)
+            .clickable(
+                enabled = !isStarting,
+                interactionSource = interaction,
+                indication = null,
+                onClick = onCall
+            )
             .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

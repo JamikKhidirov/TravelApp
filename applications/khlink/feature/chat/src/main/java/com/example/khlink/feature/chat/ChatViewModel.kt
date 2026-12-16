@@ -27,7 +27,9 @@ import com.example.khlink.core.domain.usecase.UploadMediaUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
@@ -52,8 +54,7 @@ data class ChatUiState(
     val peerTyping: Boolean = false,
     val isRealtimeOnline: Boolean = false,
     val isCallStarting: Boolean = false,
-    val error: String? = null,
-    val notice: String? = null
+    val error: String? = null
 ) {
     val headerTitle: String
         get() {
@@ -84,6 +85,11 @@ data class ChatUiState(
         }
 }
 
+/**
+ * ViewModel чата (MVI): состояние — [ChatUiState], намерения — [ChatIntent],
+ * одноразовые события — [ChatEffect]. Побочные эффекты (навигация, тосты)
+ * не хранятся в состоянии и не повторяются при пересоздании композиции.
+ */
 @HiltViewModel
 class ChatViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
@@ -118,11 +124,17 @@ class ChatViewModel @Inject constructor(
     )
     val uiState = _uiState.asStateFlow()
 
+    private val _effects = MutableSharedFlow<ChatEffect>(extraBufferCapacity = 8)
+    val effects = _effects.asSharedFlow()
+
     private var loadJob: Job? = null
     private var reloadJob: Job? = null
     private var typingJob: Job? = null
     private var typingIndicatorJob: Job? = null
     private var lastTypingSentAt = 0L
+
+    /** ID сообщений, по которым уже отправлена отметка о прочтении. */
+    private val markedReadIds = mutableSetOf<String>()
 
     init {
         viewModelScope.launch {
@@ -171,6 +183,25 @@ class ChatViewModel @Inject constructor(
                     return@collect
                 }
 
+                // Прочтение обновляем точечно, без перезагрузки всей ленты.
+                if (type == "message.read") {
+                    if (!belongsHere) return@collect
+                    val messageId = event.messageId ?: return@collect
+                    val readerId = event.userId ?: return@collect
+                    _uiState.update { state ->
+                        val me = state.currentUserId
+                        val updated = state.messages.map { message ->
+                            if (message.id == messageId) {
+                                message.applyReadReceipt(readerId, me)
+                            } else {
+                                message
+                            }
+                        }
+                        state.copy(messages = updated)
+                    }
+                    return@collect
+                }
+
                 val interesting = type.contains("message") || type.contains("chat") ||
                     type == "profile.updated"
                 if (interesting && belongsHere) {
@@ -186,11 +217,34 @@ class ChatViewModel @Inject constructor(
         load(showLoading = true)
     }
 
-    fun refresh() {
+    fun onIntent(intent: ChatIntent) {
+        when (intent) {
+            ChatIntent.Refresh -> refresh()
+            is ChatIntent.DraftChanged -> onDraftChange(intent.value)
+            is ChatIntent.ReplyTo -> replyTo(intent.message)
+            ChatIntent.CancelReply -> cancelReply()
+            is ChatIntent.EditMessage -> editMessage(intent.message)
+            ChatIntent.Send -> send()
+            is ChatIntent.SendAttachment -> sendAttachment(
+                type = intent.type,
+                fileName = intent.fileName,
+                mimeType = intent.mimeType,
+                bytes = intent.bytes
+            )
+
+            is ChatIntent.DeleteMessage -> deleteMessage(intent.message, intent.forAll)
+            is ChatIntent.ToggleReaction -> toggleReaction(intent.message, intent.emoji)
+            is ChatIntent.TogglePin -> togglePin(intent.message)
+            is ChatIntent.StartCall -> startCall(intent.video)
+            ChatIntent.DismissError -> _uiState.update { it.copy(error = null) }
+        }
+    }
+
+    private fun refresh() {
         load(showLoading = _uiState.value.messages.isEmpty())
     }
 
-    fun onDraftChange(value: String) {
+    private fun onDraftChange(value: String) {
         _uiState.update { it.copy(draft = value) }
         if (value.isNotBlank() && chatId.isNotBlank()) {
             val now = System.currentTimeMillis()
@@ -201,15 +255,15 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    fun replyTo(message: Message) {
+    private fun replyTo(message: Message) {
         _uiState.update { it.copy(replyTo = message, editing = null, error = null) }
     }
 
-    fun cancelReply() {
+    private fun cancelReply() {
         _uiState.update { it.copy(replyTo = null, editing = null) }
     }
 
-    fun editMessage(message: Message) {
+    private fun editMessage(message: Message) {
         if (message.senderId != _uiState.value.currentUserId) return
         _uiState.update {
             it.copy(
@@ -221,7 +275,7 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    fun send() {
+    private fun send() {
         val state = _uiState.value
         val text = state.draft.trim()
         if (text.isBlank() || state.isSending || state.isUploading) return
@@ -289,7 +343,7 @@ class ChatViewModel @Inject constructor(
      * Загружает выбранный файл в /media/upload и отправляет сообщение с media_url.
      * Картинки и видео уходят как image/video, остальные файлы — как document.
      */
-    fun sendAttachment(
+    private fun sendAttachment(
         type: MessageType,
         fileName: String,
         mimeType: String,
@@ -375,7 +429,7 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    fun deleteMessage(message: Message, forAll: Boolean = false) {
+    private fun deleteMessage(message: Message, forAll: Boolean = false) {
         viewModelScope.launch {
             val result = if (forAll) {
                 deleteMessageForAllUseCase(chatId, message.id)
@@ -389,7 +443,7 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    fun toggleReaction(message: Message, emoji: String) {
+    private fun toggleReaction(message: Message, emoji: String) {
         val me = _uiState.value.currentUserId
         val mine = message.reactions.firstOrNull { it.emoji == emoji }
             ?.users?.contains(me) == true
@@ -406,21 +460,24 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    fun togglePin(message: Message) {
+    private fun togglePin(message: Message) {
         viewModelScope.launch {
             when (val result = pinMessageUseCase(chatId, message.id, !message.isPinned)) {
-                is KhResult.Success -> _uiState.update {
-                    it.copy(
-                        notice = if (message.isPinned) "Сообщение откреплено" else "Сообщение закреплено"
+                is KhResult.Success -> {
+                    emitEffect(
+                        ChatEffect.ShowNotice(
+                            if (message.isPinned) "Сообщение откреплено" else "Сообщение закреплено"
+                        )
                     )
-                }.also { load(showLoading = false) }
+                    load(showLoading = false)
+                }
 
                 is KhResult.Failure -> _uiState.update { it.copy(error = result.message) }
             }
         }
     }
 
-    fun startCall(video: Boolean) {
+    private fun startCall(video: Boolean) {
         val state = _uiState.value
         if (state.isCallStarting || chatId.isBlank()) return
         viewModelScope.launch {
@@ -432,10 +489,17 @@ class ChatViewModel @Inject constructor(
                     group = state.chat?.isGroup() == true
                 )
             ) {
-                is KhResult.Success -> _uiState.update {
-                    it.copy(
-                        isCallStarting = false,
-                        notice = if (video) "Видеозвонок начат" else "Звонок начат"
+                is KhResult.Success -> {
+                    _uiState.update { it.copy(isCallStarting = false) }
+                    emitEffect(
+                        ChatEffect.OpenCall(
+                            ChatCallLaunch(
+                                callId = result.data.call.id,
+                                chatId = chatId,
+                                isVideo = video,
+                                isIncoming = false
+                            )
+                        )
                     )
                 }
 
@@ -446,12 +510,8 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    fun consumeNotice() {
-        _uiState.update { it.copy(notice = null) }
-    }
-
-    fun dismissError() {
-        _uiState.update { it.copy(error = null) }
+    private fun emitEffect(effect: ChatEffect) {
+        viewModelScope.launch { _effects.emit(effect) }
     }
 
     private fun load(showLoading: Boolean) {
@@ -497,16 +557,43 @@ class ChatViewModel @Inject constructor(
             }
 
             if (messages != null) {
-                val me = _uiState.value.currentUserId
-                val unreadIds = messages
-                    .filter { it.senderId.isNotBlank() && it.senderId != me }
-                    .filter { me == null || !it.readBy.contains(me) }
-                    .filterNot { it.isDeleted }
-                    .map { it.id }
-                if (unreadIds.isNotEmpty()) {
-                    markChatReadUseCase(chatId, unreadIds)
-                }
+                markIncomingRead(messages)
             }
+        }
+    }
+
+    /**
+     * Пока чат открыт, входящие сообщения сразу отмечаются прочитанными.
+     * Повторные вызовы для тех же id не отправляются (идемпотентность).
+     */
+    private suspend fun markIncomingRead(messages: List<Message>) {
+        val me = _uiState.value.currentUserId
+        val unreadIds = messages
+            .filter { it.senderId.isNotBlank() && it.senderId != me }
+            .filter { me == null || !it.readBy.contains(me) }
+            .filterNot { it.isDeleted }
+            .map { it.id }
+            .filter { it.isNotBlank() && it !in markedReadIds }
+            .distinct()
+        if (unreadIds.isEmpty()) return
+
+        markedReadIds += unreadIds
+        if (me != null) {
+            _uiState.update { state ->
+                state.copy(
+                    messages = state.messages.map { message ->
+                        if (message.id in unreadIds) {
+                            message.applyReadReceipt(me, me)
+                        } else {
+                            message
+                        }
+                    }
+                )
+            }
+        }
+        val result = markChatReadUseCase(chatId, unreadIds)
+        if (result is KhResult.Failure) {
+            markedReadIds -= unreadIds.toSet()
         }
     }
 

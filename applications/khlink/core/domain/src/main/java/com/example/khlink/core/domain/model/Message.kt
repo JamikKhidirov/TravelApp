@@ -33,4 +33,27 @@ data class Message(
 ) {
     fun isMine(currentUserId: String?): Boolean =
         !senderId.isNullOrBlank() && senderId == currentUserId
+
+    /**
+     * Применяет к сообщению одно событие `message.read`.
+     *
+     * Для своего сообщения «прочитано» означает, что его прочитал любой
+     * участник, кроме отправителя (в личном чате — собеседник; в группе —
+     * хотя бы один другой участник). Для входящего — что среди читателей
+     * есть текущий пользователь.
+     */
+    fun applyReadReceipt(readerId: String, currentUserId: String?): Message {
+        if (readerId.isBlank()) return this
+        val updatedReadBy = (readBy + readerId).distinct()
+        val read = when {
+            isMine(currentUserId) -> updatedReadBy.any { reader ->
+                reader.isNotBlank() && reader != senderId && reader != currentUserId
+            }
+
+            currentUserId != null -> updatedReadBy.contains(currentUserId)
+            else -> isRead
+        }
+        if (updatedReadBy == readBy && read == isRead) return this
+        return copy(readBy = updatedReadBy, isRead = isRead || read)
+    }
 }

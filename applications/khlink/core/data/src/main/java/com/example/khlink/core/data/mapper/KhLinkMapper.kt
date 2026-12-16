@@ -3,6 +3,7 @@ package com.example.khlink.core.data.mapper
 import com.example.khlink.core.data.directory.UserDirectory
 import com.example.khlink.core.data.remote.dto.CallDto
 import com.example.khlink.core.data.remote.dto.ChatDto
+import com.example.khlink.core.data.remote.dto.LiveKitTokenDto
 import com.example.khlink.core.data.remote.dto.MessageDto
 import com.example.khlink.core.data.remote.dto.NotificationDto
 import com.example.khlink.core.data.remote.dto.ReactionDto
@@ -11,6 +12,8 @@ import com.example.khlink.core.data.remote.dto.UserSettingsDto
 import com.example.khlink.core.domain.model.AuthSessionInfo
 import com.example.khlink.core.domain.model.CallIceConfig
 import com.example.khlink.core.domain.model.CallRecord
+import com.example.khlink.core.domain.model.CallSession
+import com.example.khlink.core.domain.model.CallToken
 import com.example.khlink.core.domain.model.Chat
 import com.example.khlink.core.domain.model.ChatType
 import com.example.khlink.core.domain.model.Contact
@@ -282,6 +285,15 @@ class KhLinkMapper @Inject constructor(
 
         val readBy = ids(dto.readBy)
         val deletedForAll = !dto.deletedForAllAt.isNullOrBlank()
+        val isOwnMessage = senderId.isNotBlank() && currentUserId != null && senderId == currentUserId
+        val isRead = when {
+            currentUserId == null -> readBy.isNotEmpty() || dto.status == "read"
+            isOwnMessage -> readBy.any { reader ->
+                reader.isNotBlank() && reader != senderId && reader != currentUserId
+            }
+
+            else -> readBy.contains(currentUserId) || (readBy.isEmpty() && dto.status == "read")
+        }
         return Message(
             id = dto.id ?: "msg-${dto.createdAt}-${dto.text.hashCode()}",
             chatId = dto.chatId ?: fallbackChatId.orEmpty(),
@@ -295,8 +307,7 @@ class KhLinkMapper @Inject constructor(
             replyTo = dto.replyToId,
             replyPreview = dto.replyPreview,
             createdAt = dto.createdAt,
-            isRead = if (readBy.isNotEmpty()) currentUserId != null && readBy.contains(currentUserId)
-            else dto.status == "read",
+            isRead = isRead,
             isDeleted = deletedForAll,
             isEdited = !dto.editedAt.isNullOrBlank() || (dto.editVersion ?: 0) > 0,
             isPinned = dto.pinned == true,
@@ -348,11 +359,14 @@ class KhLinkMapper @Inject constructor(
         return CallRecord(
             id = id,
             chatId = dto.chatId,
+            initiatorId = dto.initiator,
             peerName = obj.stringAny("peer_name") ?: peer?.shownName ?: "Собеседник",
             peerAvatar = absoluteUrl(obj.stringAny("peer_avatar")) ?: peer?.avatarUrl,
             isVideo = dto.type?.lowercase() == "video",
             isIncoming = isIncoming,
             isMissed = isMissed,
+            isGroup = dto.mode.equals("group", ignoreCase = true) ||
+                obj.boolAny("group", "is_group") == true,
             startedAt = dto.startedAt,
             durationSec = durationSeconds(dto.startedAt, dto.endedAt),
             status = dto.status,
@@ -363,6 +377,34 @@ class KhLinkMapper @Inject constructor(
     fun calls(element: JsonElement?): List<CallRecord> =
         element.extractList("calls", "items", "history", "results")
             .mapNotNull { call(it) }
+
+    /** Ответ POST /calls/livekit/start: `{call, room_name, client_url}`. */
+    fun callSession(element: JsonElement?): CallSession? {
+        val root = element.normalized()?.asObjectOrNull() ?: return null
+        val callElement = root.objectAny("call", "data") ?: root
+        val call = call(callElement) ?: return null
+        val roomName = root.stringAny("room_name")
+            ?.takeIf { it.isNotBlank() }
+            ?: "jeogram_${call.id}"
+        return CallSession(
+            call = call,
+            roomName = roomName,
+            clientUrl = root.stringAny("client_url")
+        )
+    }
+
+    /** Ответ GET /calls/livekit/{id}/token: `{token, room_name, client_url}`. */
+    fun callToken(element: JsonElement?): CallToken? {
+        val obj = element.normalized()?.asObjectOrNull() ?: return null
+        val dto = runCatching { gson.fromJson(obj, LiveKitTokenDto::class.java) }.getOrNull()
+            ?: return null
+        val token = dto.token?.takeIf { it.isNotBlank() } ?: return null
+        return CallToken(
+            token = token,
+            roomName = dto.roomName.orEmpty(),
+            clientUrl = dto.clientUrl
+        )
+    }
 
     private fun durationSeconds(start: String?, end: String?): Int? {
         if (start.isNullOrBlank() || end.isNullOrBlank()) return null

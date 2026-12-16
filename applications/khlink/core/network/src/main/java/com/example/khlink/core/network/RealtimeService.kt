@@ -108,16 +108,39 @@ class KhLinkRealtimeService @Inject constructor(
         val type = root.stringAny("type", "event", "name") ?: return
         if (type.equals("ping", ignoreCase = true) || type.equals("pong", ignoreCase = true)) return
         val payload = root.objectAny("payload", "data")
-        val chatId = payload?.stringAny("chat_id", "chatId")
+        val body = payload ?: root
+        val lowerType = type.lowercase()
+        val callObject = body.objectAny("call", "data")
+        val chatId = body.stringAny("chat_id", "chatId")
+            ?: callObject?.stringAny("chat_id", "chatId")
             ?: root.stringAny("chat_id", "chatId")
-        val userId = payload?.stringAny("user_id", "sender_id", "from")
+        val userId = body.stringAny("user_id", "sender_id", "from")
+            ?: callObject?.stringAny("initiator")
             ?: root.stringAny("user_id", "sender_id", "from")
+        val messageId = when {
+            lowerType.contains("message") || lowerType == "notification" ->
+                body.stringAny("message_id")
+                    ?: body.stringAny("id").takeIf { lowerType == "message.new" }
+                    ?: body.objectAny("message")?.stringAny("id", "message_id")
+
+            else -> body.stringAny("message_id")
+        }
+        val callId = when {
+            lowerType.startsWith("call") ->
+                body.stringAny("call_id")
+                    ?: callObject?.stringAny("id")
+                    ?: body.stringAny("id")
+
+            else -> body.stringAny("call_id")
+        }
         _events.tryEmit(
             RealtimeEvent(
                 type = type,
                 chatId = chatId,
-                payload = (payload ?: root).toString(),
-                userId = userId
+                payload = body.toString(),
+                userId = userId,
+                messageId = messageId,
+                callId = callId
             )
         )
     }

@@ -6,18 +6,28 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.khlink.BuildConfig
 import com.example.khlink.core.navigation.KhLinkRoutes
 import com.example.khlink.core.network.KhLinkConfig
 import com.example.khlink.feature.auth.AuthScreen
+import com.example.khlink.feature.calls.CallScreen
 import com.example.khlink.feature.chat.ChatScreen
 import com.example.khlink.feature.splash.SplashScreen
+import com.example.khlink.notifications.NotificationEntryPoint
+import com.example.khlink.notifications.NotificationTarget
 import com.example.khlink.presentation.main.MainScreen
+import dagger.hilt.android.EntryPointAccessors
 
 /**
  * Граф приложения.
@@ -28,6 +38,53 @@ import com.example.khlink.presentation.main.MainScreen
 @Composable
 fun KhLinkNavHost() {
     val navController = rememberNavController()
+    val context = LocalContext.current
+    val notificationRouter = remember {
+        EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            NotificationEntryPoint::class.java
+        ).notificationRouter()
+    }
+    val pendingTarget by notificationRouter.target.collectAsState()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+
+    LaunchedEffect(pendingTarget, currentRoute) {
+        val target = pendingTarget ?: return@LaunchedEffect
+        if (currentRoute == null ||
+            currentRoute == KhLinkRoutes.SPLASH ||
+            currentRoute == KhLinkRoutes.AUTH
+        ) {
+            return@LaunchedEffect
+        }
+        when (target) {
+            is NotificationTarget.OpenChat -> {
+                navController.navigate(
+                    KhLinkRoutes.chat(
+                        chatId = target.chatId,
+                        title = target.title
+                    )
+                ) {
+                    launchSingleTop = true
+                }
+            }
+
+            is NotificationTarget.OpenCall -> {
+                navController.navigate(
+                    KhLinkRoutes.call(
+                        callId = target.callId,
+                        chatId = target.chatId,
+                        video = target.video,
+                        incoming = target.incoming,
+                        autoAnswer = target.autoAnswer
+                    )
+                ) {
+                    launchSingleTop = true
+                }
+            }
+        }
+        notificationRouter.consume(target)
+    }
 
     NavHost(
         navController = navController,
@@ -91,6 +148,18 @@ fun KhLinkNavHost() {
                         )
                     )
                 },
+                onOpenCall = { launch ->
+                    navController.navigate(
+                        KhLinkRoutes.call(
+                            callId = launch.callId,
+                            chatId = launch.chatId,
+                            video = launch.isVideo,
+                            incoming = launch.isIncoming
+                        )
+                    ) {
+                        launchSingleTop = true
+                    }
+                },
                 onLoggedOut = {
                     navController.navigate(KhLinkRoutes.AUTH) {
                         popUpTo(KhLinkRoutes.MAIN) { inclusive = true }
@@ -115,7 +184,48 @@ fun KhLinkNavHost() {
             )
         ) {
             ChatScreen(
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                onOpenCall = { launch ->
+                    navController.navigate(
+                        KhLinkRoutes.call(
+                            callId = launch.callId,
+                            chatId = launch.chatId,
+                            video = launch.isVideo,
+                            incoming = launch.isIncoming
+                        )
+                    ) {
+                        launchSingleTop = true
+                    }
+                }
+            )
+        }
+
+        composable(
+            route = KhLinkRoutes.CALL_PATTERN,
+            arguments = listOf(
+                navArgument("callId") { type = NavType.StringType },
+                navArgument("chatId") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                },
+                navArgument("video") {
+                    type = NavType.StringType
+                    defaultValue = "false"
+                },
+                navArgument("incoming") {
+                    type = NavType.StringType
+                    defaultValue = "false"
+                },
+                navArgument("answer") {
+                    type = NavType.StringType
+                    defaultValue = "false"
+                }
+            )
+        ) { entry ->
+            val autoAnswer = entry.arguments?.getString("answer") == "true"
+            CallScreen(
+                onClose = { navController.popBackStack() },
+                autoAnswer = autoAnswer
             )
         }
     }

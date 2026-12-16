@@ -1,24 +1,33 @@
 package com.example.khlink.core.data.remote.api
 
-import com.example.khlink.core.network.JsonEnvelope
-import com.example.khlink.core.data.remote.dto.MuteCallRequest
+import com.example.khlink.core.data.remote.dto.LiveKitMuteRequest
 import com.example.khlink.core.data.remote.dto.RecordCallRequest
 import com.example.khlink.core.data.remote.dto.SetRecordingRequest
-import com.example.khlink.core.data.remote.dto.StartCallRequest
+import com.example.khlink.core.data.remote.dto.StartLiveKitCallRequest
+import com.example.khlink.core.network.JsonEnvelope
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
 
-/** Звонки: старт/завершение, история, активные, ICE, запись и mute. */
+/** Звонки LiveKit: старт/токен/завершение, история, активные, ICE, запись и mute. */
 interface CallApi {
 
-    @POST("calls")
-    suspend fun start(@Body request: StartCallRequest): JsonEnvelope
+    @POST("calls/livekit/start")
+    suspend fun startLiveKit(@Body request: StartLiveKitCallRequest): JsonEnvelope
 
-    @POST("calls/{id}/end")
-    suspend fun end(@Path("id") callId: String): JsonEnvelope
+    @GET("calls/livekit/{id}/token")
+    suspend fun liveKitToken(@Path("id") callId: String): JsonEnvelope
+
+    @POST("calls/livekit/{id}/end")
+    suspend fun endLiveKit(@Path("id") callId: String): JsonEnvelope
+
+    @POST("calls/livekit/{id}/mute")
+    suspend fun muteLiveKit(
+        @Path("id") callId: String,
+        @Body request: LiveKitMuteRequest
+    ): JsonEnvelope
 
     @GET("calls/{id}")
     suspend fun call(@Path("id") callId: String): JsonEnvelope
@@ -34,15 +43,6 @@ interface CallApi {
 
     @GET("calls/ice-servers")
     suspend fun iceServers(): JsonEnvelope
-
-    @POST("calls/{id}/join")
-    suspend fun join(@Path("id") callId: String): JsonEnvelope
-
-    @POST("calls/{id}/mute")
-    suspend fun mute(
-        @Path("id") callId: String,
-        @Body request: MuteCallRequest
-    ): JsonEnvelope
 
     @POST("calls/{id}/record")
     suspend fun record(

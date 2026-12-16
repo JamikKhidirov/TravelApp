@@ -43,3 +43,23 @@ data class RecordCallRequest(
 data class SetRecordingRequest(
     val url: String
 )
+
+data class StartLiveKitCallRequest(
+    @SerializedName("chat_id") val chatId: String,
+    /** audio | video */
+    val type: String,
+    val group: Boolean = false
+)
+
+data class LiveKitMuteRequest(
+    /** audio | video */
+    val kind: String,
+    val muted: Boolean
+)
+
+/** Ответы LiveKit-ручек: `{call, room_name, client_url}` / `{token, room_name, client_url}`. */
+data class LiveKitTokenDto(
+    val token: String? = null,
+    @SerializedName("room_name") val roomName: String? = null,
+    @SerializedName("client_url") val clientUrl: String? = null
+)

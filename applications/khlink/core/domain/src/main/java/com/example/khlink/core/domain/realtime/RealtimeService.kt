@@ -8,12 +8,17 @@ import kotlinx.coroutines.flow.StateFlow
  *
  * Транспорт (WebSocket) живёт в data/network-слое; фичи и ViewModel
  * зависят только от этого интерфейса.
+ *
+ * [messageId] и [callId] нормализуются WS-транспортом из payload,
+ * чтобы фичи не разбирали сырой JSON (например, для `message.read`).
  */
 data class RealtimeEvent(
     val type: String,
     val chatId: String? = null,
     val payload: String? = null,
-    val userId: String? = null
+    val userId: String? = null,
+    val messageId: String? = null,
+    val callId: String? = null
 )
 
 interface RealtimeService {

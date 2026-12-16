@@ -2,11 +2,14 @@ package com.example.khlink.feature.chat
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -47,8 +50,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.rounded.AttachFile
@@ -113,16 +118,30 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun ChatScreen(
     onBack: () -> Unit,
+    onOpenCall: (ChatCallLaunch) -> Unit = {},
     viewModel: ChatViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        viewModel.effects.collect { effect ->
+            when (effect) {
+                is ChatEffect.ShowNotice ->
+                    Toast.makeText(context, effect.message, Toast.LENGTH_SHORT).show()
+
+                is ChatEffect.OpenCall -> onOpenCall(effect.launch)
+            }
+        }
+    }
+
     val attachmentPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -132,16 +151,46 @@ fun ChatScreen(
                     runCatching { readAttachment(context, uri) }
                 }
                 result.onSuccess { file ->
-                    viewModel.sendAttachment(
-                        type = file.type,
-                        fileName = file.name,
-                        mimeType = file.mimeType,
-                        bytes = file.bytes
+                    viewModel.onIntent(
+                        ChatIntent.SendAttachment(
+                            type = file.type,
+                            fileName = file.name,
+                            mimeType = file.mimeType,
+                            bytes = file.bytes
+                        )
                     )
                 }.onFailure { error ->
                     Toast.makeText(
                         context,
                         error.message ?: "Не удалось прочитать файл",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+    }
+
+    val imagePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching { readImageAttachment(context, uri) }
+                }
+                result.onSuccess { file ->
+                    viewModel.onIntent(
+                        ChatIntent.SendAttachment(
+                            type = MessageType.IMAGE,
+                            fileName = file.name,
+                            mimeType = file.mimeType,
+                            bytes = file.bytes
+                        )
+                    )
+                }.onFailure { error ->
+                    Toast.makeText(
+                        context,
+                        error.message ?: "Не удалось прочитать изображение",
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -167,13 +216,6 @@ fun ChatScreen(
     val lastItemIndex = {
         (extraItems + state.messages.size - 1 + if (state.peerTyping) 1 else 0)
             .coerceAtLeast(0)
-    }
-
-    LaunchedEffect(state.notice) {
-        state.notice?.let {
-            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
-            viewModel.consumeNotice()
-        }
     }
 
     LaunchedEffect(state.messages.size, state.peerTyping, state.error) {
@@ -210,8 +252,8 @@ fun ChatScreen(
                 online = state.peerOnline,
                 isRealtimeOnline = state.isRealtimeOnline,
                 onBack = onBack,
-                onCall = { viewModel.startCall(video = false) },
-                onVideoCall = { viewModel.startCall(video = true) }
+                onCall = { viewModel.onIntent(ChatIntent.StartCall(video = false)) },
+                onVideoCall = { viewModel.onIntent(ChatIntent.StartCall(video = true)) }
             )
 
             Box(modifier = Modifier.weight(1f)) {
@@ -224,7 +266,7 @@ fun ChatScreen(
                             title = "Не удалось загрузить",
                             subtitle = state.error.orEmpty(),
                             actionText = "Повторить",
-                            onAction = viewModel::refresh,
+                            onAction = { viewModel.onIntent(ChatIntent.Refresh) },
                             modifier = Modifier.align(Alignment.Center)
                         )
                     }
@@ -255,7 +297,7 @@ fun ChatScreen(
                                     item(key = "error") {
                                         KhErrorBanner(
                                             message = state.error.orEmpty(),
-                                            onRetry = viewModel::refresh
+                                            onRetry = { viewModel.onIntent(ChatIntent.Refresh) }
                                         )
                                     }
                                 }
@@ -286,16 +328,26 @@ fun ChatScreen(
                                                 ?.shownName
                                                 .orEmpty()
                                         },
-                                        onReply = { viewModel.replyTo(message) },
+                                        onReply = { viewModel.onIntent(ChatIntent.ReplyTo(message)) },
                                         onEdit = if (message.isMine(state.currentUserId) &&
                                             message.type == MessageType.TEXT && !message.isDeleted
                                         ) {
-                                            { viewModel.editMessage(message) }
+                                            { viewModel.onIntent(ChatIntent.EditMessage(message)) }
                                         } else null,
-                                        onDelete = { viewModel.deleteMessage(message, forAll = false) },
-                                        onDeleteForAll = { viewModel.deleteMessage(message, forAll = true) },
-                                        onPin = { viewModel.togglePin(message) },
-                                        onReact = { emoji -> viewModel.toggleReaction(message, emoji) }
+                                        onDelete = {
+                                            viewModel.onIntent(
+                                                ChatIntent.DeleteMessage(message, forAll = false)
+                                            )
+                                        },
+                                        onDeleteForAll = {
+                                            viewModel.onIntent(
+                                                ChatIntent.DeleteMessage(message, forAll = true)
+                                            )
+                                        },
+                                        onPin = { viewModel.onIntent(ChatIntent.TogglePin(message)) },
+                                        onReact = { emoji ->
+                                            viewModel.onIntent(ChatIntent.ToggleReaction(message, emoji))
+                                        }
                                     )
                                 }
 
@@ -334,9 +386,26 @@ fun ChatScreen(
                 isSending = state.isSending || state.isUploading,
                 isUploading = state.isUploading,
                 uploadingFileName = state.uploadingFileName,
-                onDraftChange = viewModel::onDraftChange,
-                onSend = viewModel::send,
-                onCancelReply = viewModel::cancelReply,
+                onDraftChange = { value ->
+                    viewModel.onIntent(ChatIntent.DraftChanged(value))
+                },
+                onSend = { viewModel.onIntent(ChatIntent.Send) },
+                onCancelReply = { viewModel.onIntent(ChatIntent.CancelReply) },
+                onPickImage = {
+                    if (state.isUploading || state.isSending) {
+                        Toast.makeText(
+                            context,
+                            "Дождитесь завершения отправки",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        imagePicker.launch(
+                            PickVisualMediaRequest(
+                                ActivityResultContracts.PickVisualMedia.ImageOnly
+                            )
+                        )
+                    }
+                },
                 onAttach = {
                     if (state.isUploading || state.isSending) {
                         Toast.makeText(
@@ -415,6 +484,75 @@ private fun readAttachment(context: Context, uri: Uri): PickedAttachment {
         type = type,
         name = fileName,
         mimeType = mimeType,
+        bytes = bytes
+    )
+}
+
+/**
+ * Читает выбранное изображение, уменьшает до 1600 px по длинной стороне
+ * и сжимает в JPEG (качество 85), чтобы не отправлять многомегабайтные фото.
+ */
+private fun readImageAttachment(context: Context, uri: Uri): PickedAttachment {
+    val resolver = context.contentResolver
+    val originalName = runCatching {
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (index >= 0) cursor.getString(index) else null
+            } else {
+                null
+            }
+        }
+    }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    resolver.openInputStream(uri)?.use { input ->
+        BitmapFactory.decodeStream(input, null, bounds)
+    }
+    check(bounds.outWidth > 0 && bounds.outHeight > 0) {
+        "Не удалось прочитать изображение"
+    }
+
+    val maxDimension = 1600
+    var sampleSize = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > maxDimension * 2) {
+        sampleSize *= 2
+    }
+    val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+    val decoded = resolver.openInputStream(uri)?.use { input ->
+        BitmapFactory.decodeStream(input, null, decodeOptions)
+    } ?: error("Не удалось открыть изображение")
+
+    val maxSide = maxOf(decoded.width, decoded.height)
+    val scaled = if (maxSide > maxDimension) {
+        val ratio = maxDimension.toFloat() / maxSide.toFloat()
+        Bitmap.createScaledBitmap(
+            decoded,
+            (decoded.width * ratio).roundToInt().coerceAtLeast(1),
+            (decoded.height * ratio).roundToInt().coerceAtLeast(1),
+            true
+        ).also { if (it !== decoded) decoded.recycle() }
+    } else {
+        decoded
+    }
+
+    val output = ByteArrayOutputStream()
+    val compressed = runCatching {
+        scaled.compress(Bitmap.CompressFormat.JPEG, 85, output)
+    }.getOrElse {
+        scaled.recycle()
+        throw it
+    }
+    scaled.recycle()
+    check(compressed) { "Не удалось сжать изображение" }
+    val bytes = output.toByteArray()
+    check(bytes.isNotEmpty()) { "Изображение пустое" }
+
+    val name = (originalName?.substringBeforeLast('.')?.takeIf { it.isNotBlank() } ?: "photo") + ".jpg"
+    return PickedAttachment(
+        type = MessageType.IMAGE,
+        name = name,
+        mimeType = "image/jpeg",
         bytes = bytes
     )
 }
@@ -784,15 +922,26 @@ private fun MessageBubble(
                     )
                     if (isMine) {
                         Spacer(Modifier.width(4.dp))
+                        val receiptColor = if (message.isRead) {
+                            Color(0xFF7EF1FF)
+                        } else {
+                            Color.White.copy(alpha = 0.72f)
+                        }
                         Icon(
-                            imageVector = Icons.Default.DoneAll,
-                            contentDescription = if (message.isRead) "Прочитано" else "Отправлено",
-                            tint = if (message.isRead) {
-                                Color(0xFF7EF1FF)
+                            imageVector = if (message.isRead) {
+                                Icons.Default.DoneAll
                             } else {
-                                Color.White.copy(alpha = 0.62f)
+                                Icons.Default.Done
                             },
+                            contentDescription = if (message.isRead) "Прочитано" else "Отправлено",
+                            tint = receiptColor,
                             modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            text = if (message.isRead) "Прочитано" else "Отправлено",
+                            fontSize = 10.sp,
+                            color = receiptColor
                         )
                     }
                 }
@@ -1176,6 +1325,7 @@ private fun ChatInputBar(
     onDraftChange: (String) -> Unit,
     onSend: () -> Unit,
     onCancelReply: () -> Unit,
+    onPickImage: () -> Unit,
     onAttach: () -> Unit
 ) {
     Surface(
@@ -1222,8 +1372,19 @@ private fun ChatInputBar(
         ) {
             KhIconBubble(
                 icon = Icons.Rounded.AttachFile,
-                contentDescription = "Прикрепить",
+                contentDescription = "Прикрепить файл",
                 onClick = onAttach,
+                size = 44.dp,
+                container = MaterialTheme.colorScheme.surfaceVariant,
+                tint = MaterialTheme.colorScheme.primary
+            )
+
+            Spacer(Modifier.width(4.dp))
+
+            KhIconBubble(
+                icon = Icons.Default.Image,
+                contentDescription = "Отправить изображение",
+                onClick = onPickImage,
                 size = 44.dp,
                 container = MaterialTheme.colorScheme.surfaceVariant,
                 tint = MaterialTheme.colorScheme.primary
