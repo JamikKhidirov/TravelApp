@@ -23,6 +23,7 @@ import com.example.khlink.core.network.KhLinkConfig
 import com.example.khlink.feature.auth.AuthScreen
 import com.example.khlink.feature.calls.CallScreen
 import com.example.khlink.feature.chat.ChatScreen
+import com.example.khlink.feature.profile.UserProfileScreen
 import com.example.khlink.feature.splash.SplashScreen
 import com.example.khlink.notifications.NotificationEntryPoint
 import com.example.khlink.notifications.NotificationTarget
@@ -39,12 +40,14 @@ import dagger.hilt.android.EntryPointAccessors
 fun KhLinkNavHost() {
     val navController = rememberNavController()
     val context = LocalContext.current
-    val notificationRouter = remember {
+    val notificationEntryPoint = remember {
         EntryPointAccessors.fromApplication(
             context.applicationContext,
             NotificationEntryPoint::class.java
-        ).notificationRouter()
+        )
     }
+    val notificationRouter = remember { notificationEntryPoint.notificationRouter() }
+    val notificationCenter = remember { notificationEntryPoint.notificationCenter() }
     val pendingTarget by notificationRouter.target.collectAsState()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -59,6 +62,7 @@ fun KhLinkNavHost() {
         }
         when (target) {
             is NotificationTarget.OpenChat -> {
+                notificationCenter.onChatOpened(target.chatId)
                 navController.navigate(
                     KhLinkRoutes.chat(
                         chatId = target.chatId,
@@ -70,6 +74,7 @@ fun KhLinkNavHost() {
             }
 
             is NotificationTarget.OpenCall -> {
+                notificationCenter.cancelCall(target.callId)
                 navController.navigate(
                     KhLinkRoutes.call(
                         callId = target.callId,
@@ -140,6 +145,7 @@ fun KhLinkNavHost() {
                     }
                     val avatar = chat.avatarUrl
                         ?: chat.participants.firstOrNull()?.avatarUrl
+                    notificationCenter.onChatOpened(chat.id)
                     navController.navigate(
                         KhLinkRoutes.chat(
                             chatId = chat.id,
@@ -149,6 +155,7 @@ fun KhLinkNavHost() {
                     )
                 },
                 onOpenCall = { launch ->
+                    notificationCenter.cancelCall(launch.callId)
                     navController.navigate(
                         KhLinkRoutes.call(
                             callId = launch.callId,
@@ -159,6 +166,9 @@ fun KhLinkNavHost() {
                     ) {
                         launchSingleTop = true
                     }
+                },
+                onOpenProfile = { userId ->
+                    navController.navigate(KhLinkRoutes.userProfile(userId))
                 },
                 onLoggedOut = {
                     navController.navigate(KhLinkRoutes.AUTH) {
@@ -186,6 +196,7 @@ fun KhLinkNavHost() {
             ChatScreen(
                 onBack = { navController.popBackStack() },
                 onOpenCall = { launch ->
+                    notificationCenter.cancelCall(launch.callId)
                     navController.navigate(
                         KhLinkRoutes.call(
                             callId = launch.callId,
@@ -196,7 +207,21 @@ fun KhLinkNavHost() {
                     ) {
                         launchSingleTop = true
                     }
+                },
+                onOpenProfile = { userId ->
+                    navController.navigate(KhLinkRoutes.userProfile(userId))
                 }
+            )
+        }
+
+        composable(
+            route = KhLinkRoutes.USER_PROFILE_PATTERN,
+            arguments = listOf(
+                navArgument("userId") { type = NavType.StringType }
+            )
+        ) {
+            UserProfileScreen(
+                onBack = { navController.popBackStack() }
             )
         }
 
@@ -223,6 +248,10 @@ fun KhLinkNavHost() {
             )
         ) { entry ->
             val autoAnswer = entry.arguments?.getString("answer") == "true"
+            val callIdArg = entry.arguments?.getString("callId").orEmpty()
+            LaunchedEffect(callIdArg) {
+                if (callIdArg.isNotBlank()) notificationCenter.cancelCall(callIdArg)
+            }
             CallScreen(
                 onClose = { navController.popBackStack() },
                 autoAnswer = autoAnswer

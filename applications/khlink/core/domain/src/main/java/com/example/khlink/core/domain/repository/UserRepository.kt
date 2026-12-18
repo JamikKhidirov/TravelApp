@@ -8,6 +8,9 @@ import com.example.khlink.core.domain.model.UserSettings
 interface UserRepository {
     suspend fun profile(): KhResult<User>
 
+    /** Профиль пользователя по id: свой — из /user/profile, чужой — из контактов/поиска/кэша. */
+    suspend fun user(userId: String): KhResult<User>
+
     suspend fun updateProfile(
         displayName: String?,
         username: String?,

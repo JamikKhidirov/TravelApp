@@ -3,6 +3,7 @@ package com.example.khlink.feature.profile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.khlink.core.common.KhResult
+import com.example.khlink.core.common.asLastSeen
 import com.example.khlink.core.designsystem.theme.AppTheme
 import com.example.khlink.core.designsystem.theme.ThemeController
 import com.example.khlink.core.domain.model.User
@@ -11,6 +12,8 @@ import com.example.khlink.core.domain.repository.AuthRepository
 import com.example.khlink.core.domain.usecase.GetProfileUseCase
 import com.example.khlink.core.domain.usecase.GetSettingsUseCase
 import com.example.khlink.core.domain.usecase.LogoutUseCase
+import com.example.khlink.core.domain.usecase.ObservePresenceUseCase
+import com.example.khlink.core.domain.usecase.RefreshPresenceUseCase
 import com.example.khlink.core.domain.usecase.UpdateProfileUseCase
 import com.example.khlink.core.domain.usecase.UpdateSettingsUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -36,6 +39,8 @@ data class ProfileUiState(
     val editDisplayName: String = "",
     val editUsername: String = "",
     val editAvatarUrl: String = "",
+    val isOnline: Boolean = false,
+    val lastSeen: String? = null,
     val loggedOut: Boolean = false
 ) {
     val displayName: String
@@ -51,6 +56,9 @@ data class ProfileUiState(
 
     val email: String
         get() = user?.email.orEmpty()
+
+    val presenceText: String
+        get() = if (isOnline) "в сети" else lastSeen.asLastSeen()
 }
 
 @HiltViewModel
@@ -60,6 +68,8 @@ class ProfileViewModel @Inject constructor(
     private val getSettingsUseCase: GetSettingsUseCase,
     private val updateSettingsUseCase: UpdateSettingsUseCase,
     private val logoutUseCase: LogoutUseCase,
+    private val observePresenceUseCase: ObservePresenceUseCase,
+    private val refreshPresenceUseCase: RefreshPresenceUseCase,
     private val themeController: ThemeController,
     authRepository: AuthRepository
 ) : ViewModel() {
@@ -91,6 +101,19 @@ class ProfileViewModel @Inject constructor(
                         )
                     }
                 }
+        }
+
+        viewModelScope.launch {
+            observePresenceUseCase().collect { presence ->
+                val selfId = _uiState.value.currentUserId
+                val self = selfId?.let { presence[it] }
+                _uiState.update {
+                    it.copy(
+                        isOnline = self?.isOnline ?: it.isOnline,
+                        lastSeen = self?.lastSeen ?: it.lastSeen
+                    )
+                }
+            }
         }
 
         load()
@@ -263,6 +286,11 @@ class ProfileViewModel @Inject constructor(
                     isLoading = false,
                     error = error
                 )
+            }
+
+            val selfId = _uiState.value.currentUserId
+            if (!selfId.isNullOrBlank()) {
+                runCatching { refreshPresenceUseCase(listOf(selfId)) }
             }
         }
     }

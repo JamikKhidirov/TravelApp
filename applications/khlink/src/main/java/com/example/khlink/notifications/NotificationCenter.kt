@@ -118,7 +118,11 @@ class NotificationCenter @Inject constructor(
 
     private fun handleCallStarted(call: ParsedNotification.CallStarted) {
         val selfId = authRepository.currentUserId.value
-        if (call.initiatorId != null && selfId != null && call.initiatorId == selfId) return
+        if (selfId != null &&
+            (call.initiatorId == selfId || call.userId == selfId)
+        ) {
+            return
+        }
         if (!canPostNotifications()) return
         showCallNotification(call)
     }
