@@ -1,7 +1,7 @@
 # Доработки бэкенда khLink (Jeogram-Go) — план на ремонт
 
 Дата фиксации: **19.12.2026**  
-Стенд: `http://192.168.31.15:8080` (Swagger/OpenAPI сохранён локально в `%TEMP%\khlink_swagger.json`).  
+Стенд: `http://192.168.31.15:8080` (Swagger/OpenAPI 2.0 сохранён локально в `%TEMP%\khlink_swagger.json`; разбор его пробелов и лишних эндпоинтов — в п. 9).  
 Клиент: `applications/khlink` (ветка `feature/jeogram-go/api-screens`), запросы идут на `/auth/...`, `/user/...`, `/chats/...`, `/messages/...`, `/contacts/...`, `/calls/...`, `/notifications/...`; WebSocket — `/ws?token=<access_token>` (дублируется заголовком `Authorization: Bearer <token>`).
 
 Документ описывает **что именно нужно поправить на бэкенде**, в каком порядке, с примерами запросов/ответов, ожидаемым поведением WebSocket и способом проверки. В конце — сквозной чек-лист и список тестовых данных.
@@ -19,9 +19,11 @@
 | **P1** | [5. Presence: `last_seen_at`, события онлайн-статуса](#5-presence-last_seen_at-события-и-publicuser) | «Был(а) в сети» не приходит; статус в поиске/контактах/профиле неполный |
 | **P1** | [6. Единый контракт WS-событий и payload-полей](#6-единый-контракт-ws-событий-и-payload-полей) | Клиент уже поддерживает алиасы, но разнобой в именах ломает уведомления, read receipts, звонки |
 | **P1** | [7. Гигиена звонков: зависшие `active`, согласованность `/calls/active` и LiveKit](#7-гигиена-звонков-зависшие-active-и-согласованность-с-livekit) | `/calls/active` отдаёт старые «активные» звонки, которых уже нет в LiveKit |
+| **P1** | [9. Swagger/OpenAPI: схемы ответов, тела запросов, realtime-каналы и безопасность](#9-swaggeropenapi-что-дополнить-и-почистить) | Все ответы описаны как `APIResponse` с `data: {}`, часть тел — `object`, legacy-каналы и публичные медиа не размечены; генераторы и новые клиенты не видят контракт |
 | **P2** | [8. Единые ошибки API и семантика `GET /contacts/{id}`](#8-единые-ошибки-api-и-семантика-get-contactsid) | Упрощает диагностику и убирает 400 `contact not found` там, где ожидается 404/публичный профиль |
+| **P2** | [10. Push-регистрация устройств (`POST /notifications/device`)](#10-push-регистрация-устройств-post-notificationsdevice) | `platform`+`token` обязательны, но ответ/upsert/доставка не описаны, а в Android push-токен пока не подключён |
 
-> **Порядок работ:** сначала P0 (1–4), затем P1 (5–7), P2 (8) по остатку времени. После каждого блока — проверка из раздела [«Как проверить после фикса»](#как-проверить-после-фикса).
+> **Порядок работ:** сначала P0 (1–4), затем P1 (5–7, 9), затем P2 (8, 10) по остатку времени. Пункт 9 (Swagger) можно делать параллельно с backend-фиксами и закрыть вместе с ними. После каждого блока — проверка из раздела [«Как проверить после фикса»](#как-проверить-после-фикса).
 
 ---
 
@@ -587,6 +589,8 @@ Android-транспорт `core/network/RealtimeService.kt` поддержив�
 | `call.ended` | `call_id`, `chat_id`, `status`, `ended_by`, `ended_at` | все участники чата | закрыть экран/отменить уведомление |
 | `profile.updated` (опц.) | `user_id` | участники общих чатов | перезагрузка профиля/чата |
 
+> В Swagger описание `GET /ws` перечисляет только `message.new`, `message.edited`, `message.read`, `call.started`, `call.ended`, `user.status`, `presence` и не содержит payload-схем. Синхронизируйте список с таблицей выше — в описании не хватает `message.reaction`, `notification`, `typing`, `profile.updated` (подробнее см. п. 9.3).
+
 Правила:
 
 - **Всегда передавайте UUID** отправителя/инициатора/читателя/автора реакции в `user_id`/`sender_id`/`initiator`. Android отбрасывает собственные уведомления, сравнивая эти поля с `currentUserId`; если поле отсутствует — уведомление может прийти самому отправителю.
@@ -630,6 +634,286 @@ Android-транспорт `core/network/RealtimeService.kt` поддержив�
 - Для отсутствия прав (чужой чат/звонок) — `403` с `code: "forbidden"`.
 - Для невалидного тела/параметров — `400`/`422` с понятным `message` (например, `message_ids` не должен быть пустым для `POST /chats/{id}/read`).
 - `GET /contacts/{id}` может продолжать отдавать данные контакта, но для произвольного пользователя клиент будет использовать `GET /users/{id}` (см. п. 1).
+
+---
+
+## 9. Swagger/OpenAPI: что дополнить и почистить
+
+### Сейчас
+
+Сохранённый Swagger (`%TEMP%\khlink_swagger.json`, Swagger 2.0, `host: 192.168.31.15:8080`, 136 paths / 188 операций, 79 definitions) перечисляет почти все роуты, которые вызывает Android, но как контракт он неполный и шумный:
+
+- **Ни у одного эндпоинта нет схемы ответа**: везде `schema: {"$ref": ".../APIResponse"}`, а у `APIResponse.data` тип `{}`. Моделей `PublicUser`, `Message`, `Reaction`, `Call`, `LiveKitToken`, `UploadedMedia`, `Presence` в `definitions` нет.
+- **Часть тел запросов описана как `body: object`** без полей: `PUT /chats/{chat_id}`, `POST /chats/{chat_id}/participants`.
+- **`POST /chats/{chat_id}/messages` требует `chat_id` в теле** `SendMessageRequest`, хотя id уже есть в path (Android сейчас шлёт его и в path, и в body).
+- **Нет схем ответа** у `POST /media/upload`, `POST /notifications/device`, `/auth/*`, `/calls/livekit/*` и остальных.
+- **Realtime-каналы описаны вразнобой**: `/ws` — основной, рядом `/socket.io/` («тот же канал») и `/calls/ws` (только `101`, без описания), причём у `/socket.io/` нет `security`.
+- **Дубли звонков**: legacy `/calls/*` и `/calls/livekit/*` с похожими, но разными DTO (`mode` vs `group`).
+- **Медиа отдаётся без `security`**: `GET /media/{id}`, `/media/{id}/download`, `/media/{id}/thumbnail`, `/media/{type}/{file}`.
+- **`definitions` частично продублированы** под длинным (`github_com_jeogram_messenger_internal_modules_*`) и коротким (`modules_*`) именами (например, `startCallRequest`, `muteRequest`, `changePasswordRequest`, `syncRequest`, `userStatusRequest`).
+- **`/phone/*` (52 операции), `/admin/*` (15 операций), `/e2ee/*`** не относятся к khLink, но лежат в общем Swagger; у `/phone/*` к тому же тела `POST` описаны как `array` без `items`.
+
+### 9.1. Схемы ответов вместо `data: {}`
+
+Нужно завести именованные модели и ссылаться на них из `data` (в Swagger 2.0 — через `allOf` от `APIResponse` или отдельный `XxxResponse`). Минимум для khLink:
+
+```json
+{
+  "PublicUser": {
+    "type": "object",
+    "properties": {
+      "id": {"type": "string", "format": "uuid"},
+      "username": {"type": "string"},
+      "display_name": {"type": "string"},
+      "avatar_url": {"type": "string"},
+      "bio": {"type": "string", "x-nullable": true},
+      "status": {"type": "string"},
+      "role": {"type": "string"},
+      "online": {"type": "boolean"},
+      "last_seen_at": {"type": "string", "format": "date-time", "x-nullable": true},
+      "created_at": {"type": "string", "format": "date-time"}
+    }
+  },
+  "Reaction": {
+    "type": "object",
+    "required": ["emoji", "count", "users"],
+    "properties": {
+      "emoji": {"type": "string"},
+      "count": {"type": "integer"},
+      "users": {"type": "array", "items": {"type": "string", "format": "uuid"}}
+    }
+  },
+  "UploadedMedia": {
+    "type": "object",
+    "required": ["url"],
+    "properties": {
+      "id": {"type": "string", "format": "uuid"},
+      "url": {"type": "string"},
+      "type": {"type": "string", "enum": ["image", "voice", "video", "document"]},
+      "mime_type": {"type": "string"},
+      "size": {"type": "integer"}
+    }
+  },
+  "LiveKitToken": {
+    "type": "object",
+    "required": ["token", "room_name", "client_url"],
+    "properties": {
+      "token": {"type": "string"},
+      "room_name": {"type": "string"},
+      "client_url": {"type": "string", "example": "wss://livekit.example.com"}
+    }
+  }
+}
+```
+
+Плюс `Message` с полями `id`, `chat_id`, `sender_id`, `type` (`text|voice|image|video|document`), `text`, `media_url`, `reply_to_id`, `reply_preview`, `reactions[]`, `created_at`, `edited_at`, `status` (`sent|read`), `read_by[]` (см. п. 2–3), `Call` (`id`, `chat_id`, `initiator_id`/`initiator`, `type`, `status`, `started_at`, `ended_at`, `room_name`, `client_url`, `participants`) и `Presence` (`online` map + `last_seen`/`last_seen_at`, см. п. 5). Для nullable-полей в Swagger 2.0 используйте `x-nullable` (в OpenAPI 3 — `nullable`).
+
+- Для каждого используемого эндпоинта — `200`/`201` с типизированным `data` и примерами, а также ошибки `400/401/403/404/409/422/429` со схемой `APIResponse`/`APIError`.
+- Для списочных ответов (`GET /chats`, `/chats/{id}/messages`, `/contacts`, `/notifications`, `/calls/history`, поиск) — `meta: {page, limit, total}` и единый формат: массив в `data` или `{items, ...}`. Сейчас `data` может быть и массивом, и объектом.
+
+### 9.2. Тела запросов: `object` и несогласованные DTO
+
+| Эндпоинт | Сейчас в Swagger | Что шлёт/ждёт Android | Что сделать |
+|---|---|---|---|
+| `PUT /chats/{chat_id}` | `body: object` | `UpdateChatRequest {title?, avatar_url?}` | Добавить `UpdateChatRequest` (`title` ≤ 128, `avatar_url` ≤ 512). |
+| `POST /chats/{chat_id}/participants` | `body: object` | `AddParticipantRequest {user_id}` | Описать `{user_id: uuid}` (required), ответ и ошибки `403/404/409`. |
+| `POST /chats/{chat_id}/messages` | `SendMessageRequest`, required `chat_id`, `type` | шлёт `chat_id` и в path, и в body | Сделать `chat_id` необязательным/игнорируемым для path-версии (или проверять совпадение), оставить required для `POST /messages`. |
+| `POST /chats/{chat_id}/typing` | нет тела и схемы ответа | `POST` без тела | Описать пустой ответ и WS-событие `typing` (`chat_id`, `user_id`, `typing`). |
+| `POST /user/avatar` | `consumes: application/json`, `UpdateProfileRequest` | JSON с `avatar_url` (файл не шлёт) | Уточнить в описании: файл сначала через `POST /media/upload`, затем `avatar_url`; либо переименовать в `POST /user/avatar-url` / сделать multipart. |
+| `POST /auth/2fa/enable`, `/disable` | нет тела и схемы ответа | вызывает без тела | Описать ответ `enable` (секрет/QR/ссылку или `{enabled:true}`) и `disable`, а также ошибки. |
+| `DELETE /messages/{id}/reactions` | `emoji` query (required) | `emoji` query | Указать поведение при отсутствии реакции (идемпотентно `200` или `404`) и формат ответа. |
+| `POST /notifications/read` | `notification.MarkReadRequest {ids?}` | `{ids: []}` | Переименовать в `NotificationMarkReadRequest`, чтобы не путать с message `MarkReadRequest {message_ids}`; описать пустой `ids` (= все). |
+| `POST /contacts/sync` | `syncRequest {user_ids[]}` | `user_ids[]`; ответ читается как число или `{added|count|total}` | Описать фактический ответ (сколько добавлено/список найденных) и поведение при пустом массиве. |
+| `POST /messages/{id}/reactions` | `ReactRequest {emoji}` | `{emoji}` | Добавить примеры (в т.ч. ZWJ/скин-тоны), лимит длины и семантику повторного нажатия. |
+
+Дубли auth и профиля:
+
+- `GET /auth/me`, `GET /user/me`, `GET /user/profile` — три эндпоинта с одним смыслом (Android вызывает все три из `AuthApi`/`UserApi`). Нужно выбрать канонический (например, `GET /user/me`) и либо пометить остальные `deprecated: true`, либо описать как алиасы с одинаковой схемой `User`.
+- `POST /auth/logout`, `/auth/logout-all`, `GET /auth/sessions` — добавить схемы (`sessions[]` с `id`, `device`, `created_at`, `current`).
+
+### 9.3. Realtime в Swagger: `/ws` vs `/socket.io/` vs `/calls/ws`
+
+- **`GET /ws`** — канонический канал (см. п. 6). В Swagger уже есть `security: BearerAuth` и описание: авторизация через `Authorization: Bearer` или `?token=`, ping каждые 30 с, кадры `{"type":"<event>","payload":{...}}`, примеры событий `message.new`, `message.edited`, `message.read`, `call.started`, `call.ended`, `user.status`, `presence`. Нужно:
+  - добавить в описание отсутствующие события `message.reaction`, `notification`, `typing`, `profile.updated`;
+  - добавить query-параметр `token` (Android ходит на `/ws?token=<access_token>`) в `parameters`, т.к. `security` в Swagger UI не показывает query-токен;
+  - перечислить обязательные поля payload (таблица в п. 6) — в Swagger их сейчас нет; при желании — vendor-расширение `x-websocket-events` или отдельный AsyncAPI-документ, т.к. Swagger 2.0 не умеет описывать WS-события.
+- **`GET /socket.io/`** — по описанию «тот же realtime-канал, но поверх Socket.IO», подключение `/socket.io/?token=<access_token>&EIO=3&transport=websocket`, события идентичны `/ws`. В Swagger у него нет `security` (токен только в query) и ответ `200` вместо `101`. khLink его не использует: пометить `deprecated: true` (или явно написать «legacy, не использовать новым клиентам») и не публиковать в клиентском контракте.
+- **`GET /calls/ws`** — «WebRTC-сигналинг (WebSocket)», в Swagger только `security` и ответ `101`, без событий и payload. khLink не подключается к нему (звонки — LiveKit SDK + события `call.started`/`call.ended` в `/ws`). Либо описать протокол, либо пометить `deprecated: true`; если legacy ещё нужен — вынести в тег `legacy`.
+
+### 9.4. Legacy-звонки `/calls/*` и `/calls/livekit/*`
+
+Сейчас в Swagger два параллельных семейства:
+
+- **`/calls/livekit/*`**: `POST /calls/livekit/start`, `GET /{id}/token`, `POST /{id}/end|join|mute`, `GET /{id}/participants|recording`, `POST /{id}/record/start|stop`, `GET /calls/livekit/rooms|ice-servers`. Android использует `start`, `token`, `end`, `mute`.
+- **`/calls/*` (legacy)**: `POST /calls`, `/{id}/end|join|mute|record|recording`, `GET /calls/{id}|history|active|ice-servers`, `/calls/ws`. Android дополнительно использует `GET /calls/{id}`, `GET /calls/history`, `GET /calls/active`, `GET /calls/ice-servers`, `POST /calls/{id}/record`, `POST /calls/{id}/recording`.
+
+Что нужно:
+
+1. Пометить legacy-эндпоинты `deprecated: true` и явно написать, что новые звонки создаются через `/calls/livekit/start`, а `GET /calls/{id}`, `/calls/history`, `/calls/active` возвращают и LiveKit-звонки (см. п. 7).
+2. Согласовать DTO старта: legacy `startCallRequest {chat_id, type, mode?: "peer|group"}`, LiveKit `startCallRequest {chat_id, type, group?: bool}` — одинаковые имена у разных схем путают генераторы; назвать `StartCallRequest` / `StartLiveKitCallRequest` и описать, какая схема где.
+3. Запись: legacy `POST /calls/{id}/record {action: start|stop}` и `POST /calls/{id}/recording {url}` не соответствуют LiveKit-методам `/calls/livekit/{id}/record/start|stop` и `GET /calls/livekit/{id}/recording`. Android вызывает legacy-версии для звонка, начатого через LiveKit, — либо сделать legacy прокси на LiveKit, либо перевести Android на `/calls/livekit/{id}/record/*` и пометить legacy как deprecated.
+4. `GET /calls/ice-servers` (legacy, используется Android) и `GET /calls/livekit/ice-servers` — описать, что возвращать (LiveKit сам выдаёт ICE в токене; если endpoint оставлен — алиас/заглушка с явным описанием).
+5. Описать единую схему `Call` (`id`, `chat_id`, `initiator_id`/`initiator`, `type`, `status`, `started_at`, `ended_at`, `room_name`, `client_url`) и правило `client_url`: всегда `ws://`/`wss://` (Android нормализует `http(s)` → `ws(s)`, но контракт должен быть `ws(s)://`).
+6. `GET /calls/livekit/rooms` — диагностический эндпоинт; описать ответ или ограничить админами.
+
+### 9.5. Безопасность в Swagger
+
+Без `security` сейчас объявлены 8 публичных auth-эндпоинтов (`POST /auth/login`, `/register`, `/refresh`, `/forgot-password`, `/request-otp`, `/reset-password`, `/verify-otp`, `/auth/2fa/verify`) — это нормально. Но также без `security`:
+
+- `GET /media/{id}`, `GET /media/{id}/download`, `GET /media/{id}/thumbnail`, `GET /media/{type}/{file}`;
+- `GET /socket.io/`.
+
+Что сделать:
+
+- **Определиться с политикой медиа** и отразить её в Swagger. Если файлы публичны по UUID (удобно для загрузчика изображений/плеера без заголовков) — так и написать в `description`, использовать неугадываемые UUID-имена, не класть в URL чувствительные данные, проверить, что `DELETE /media/{id}` (Bearer) проверяет владельца. Если медиа приватные — перейти на Bearer или краткоживущие подписанные URL (`?expires=...&sig=...`), но тогда Android-загрузчику изображений/аудио нужно будет передавать `Authorization` (сейчас это не гарантируется).
+- **`GET /media/{type}/{file}`**: зафиксировать белый список `type` (`image|voice|video|document`) и валидацию `file` (без `..`, `/`, `\`, только выданные сервером имена) — иначе возможен path traversal и доступ к чужим файлам.
+- **`/socket.io/`**: либо `security` + описание query-токена, либо `deprecated: true` (см. 9.3).
+- `BearerAuth` как `apiKey` в `Authorization` для Swagger 2.0 корректен; при переходе на OpenAPI 3 — `type: http, scheme: bearer, bearerFormat: JWT`. В Swagger UI учтите, что это не влияет на WebSocket — для `/ws` нужен query-параметр `token` в `parameters`.
+- Добавить в Swagger описания ошибок `401` (истёк/невалиден токен) и `403` (нет доступа к чату/звонку/медиа).
+
+### 9.6. `POST /media/upload`: контракт загрузки и ответа
+
+Сейчас: `consumes: multipart/form-data`, поля `type: string` (`image|voice|video|document`) и `file: file`, ответ `201 APIResponse` с `data: {}`. Нужно описать `data` и ограничения:
+
+```http
+POST /media/upload HTTP/1.1
+Authorization: Bearer <access_token_ktest1>
+Content-Type: multipart/form-data; boundary=----khlink
+
+------khlink
+Content-Disposition: form-data; name="type"
+
+image
+------khlink
+Content-Disposition: form-data; name="file"; filename="photo.jpg"
+Content-Type: image/jpeg
+
+<binary>
+------khlink--
+```
+
+Ожидаемый ответ `201 Created` (поля — ориентир, важно наличие `url` или `id`):
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "7d7b2c88-2f5b-4b1e-9d0f-4e1a3f0f9b11",
+    "url": "http://192.168.31.15:8080/media/image/7d7b2c88-2f5b-4b1e-9d0f-4e1a3f0f9b11.jpg",
+    "type": "image",
+    "mime_type": "image/jpeg",
+    "size": 483920
+  }
+}
+```
+
+Android (`ChatRepositoryImpl.uploadMedia` → `KhLinkMapper.uploadedMediaUrl`) читает строку из `data`/`data.media`/`data.file`, либо ключи `url`/`media_url`/`file_url`/`path`/`location`, либо `id` (тогда собирает `media/{id}`). Поэтому:
+
+- гарантируйте `data.url` (абсолютный или относительный) либо `data.id`;
+- опишите лимиты размера/MIME (и коды `413`/`415`), голосовые (`voice`, m4a/aac/ogg), превью для `image`/`video` (`GET /media/{id}/thumbnail`), поведение при вирусах/модерации (если есть);
+- укажите, какие из ссылок `GET /media/{id}`, `/media/{id}/download`, `/media/{id}/thumbnail`, `/media/{type}/{file}` возвращаются в `media_url`/`url` и требуют ли они авторизации (см. 9.5).
+
+### 9.7. Прочие используемые эндпоинты без описания
+
+- **`GET /chats/{chat_id}/unread`** — фактически возвращает `{"success":true,"data":{"unread":0}}`; зафиксировать в схеме `{unread: integer}`.
+- **`GET /user/presence?ids=`** — `ids` через запятую (пусто — все онлайн); сейчас отдаёт `data.online` map без `last_seen`; нужна схема с `online` и `last_seen`/`last_seen_at` (п. 5) и описание дубля `GET /user/online` («список онлайн-друзей») — объединить/алиасить.
+- **`GET /user/search?q=`** — в `PublicUser` нужны `online`, `last_seen_at`, `bio` (п. 1, 5) и описание, по каким полям идёт поиск (username/email/phone) и минимальная длина `q`.
+- **Поиск и выборки**: `GET /chats/search?q=`, `GET /messages/search?q=`, `GET /chats/{chat_id}/messages/search?q=`, `GET /chats/{chat_id}/pinned?limit=`, `GET /chats/{chat_id}/media?limit=` — описать формат `data` (список сообщений/чатов), `meta` и лимиты.
+- **`POST /messages/{id}/read`** — эндпоинт без тела; описать, что это эквивалент `POST /chats/{chat_id}/read` с `message_ids:[id]` (та же запись `read_by` и WS `message.read`).
+- **Участники чата**: `GET /chats/{chat_id}/participants`, `POST .../participants`, `DELETE .../participants/{user_id}`, `.../promote|demote` — схема участника (`PublicUser` + `role`, `joined_at`?), права (кто может добавлять/повышать) и коды ошибок.
+- **Управление чатом**: `POST/DELETE /chats/{chat_id}/mute`, `POST /chats/{chat_id}/leave`, `POST /chats/{chat_id}/pin/{message_id}`, `DELETE /chats/{chat_id}/pin/{message_id}`, `POST /chats/{chat_id}/e2ee/enable`, `DELETE /chats/{chat_id}/messages`, `DELETE /chats/{chat_id}/messages/{id}/admin` — пустые тела, ответы (`200`/`204`), идемпотентность, права администратора/владельца.
+- **Уведомления**: `GET /notifications` (добавить `limit/offset`), `GET /notifications/unread-count` (схема `{unread: N}`), `POST /notifications/read` (см. 9.2), `DELETE /notifications/{id}`, `DELETE /notifications` — схема `NotificationItem` (`id`, `chat_id`, `message_id`, `title`, `body`, `type`, `read`, `created_at`).
+- **Настройки и профиль**: `GET/PUT /user/settings` (схема есть: `theme: system|light|dark`, `language`, `notifications_enabled`, `online_visible`), `POST /user/status {status}` (ограничения длины/значений), `GET /user/export`, `DELETE /user/account`, `GET /user/blocks`, `POST /user/block {user_id}`, `DELETE /user/block/{user_id}`, `GET /user/devices`, `DELETE /user/devices/{platform}` — ответы и коды (`200/204/404`).
+- **Auth**: `POST /auth/register` (201 + токены/пользователь?), `POST /auth/login` (ответ с `access_token`, `refresh_token`, `expires_in`, `user`; ошибки `401/429`), `POST /auth/refresh`, `POST /auth/logout`, `/auth/logout-all`, `GET /auth/sessions` — сейчас ни у одного нет схемы ответа; `POST /auth/verify-email`, `/resend-verification`, `/change-email(/request)`, `/change-phone(/request)`, `/change-password`, `/request-otp`, `/verify-otp`, `/forgot-password`, `/reset-password` — ответы и ошибки.
+- **Ошибки и мета**: для всех эндпоинтов — `400`, `401`, `403`, `404`, `409`, `422`, `429` с телом `{"success":false,"error":{"code":"...","message":"..."}}` (см. п. 8); для пагинации — `meta: {page, limit, total}`.
+
+### 9.8. Шум и приватность: `/phone/*`, `/admin/*`, `/e2ee/*`
+
+- **`/phone/*`** — 17 ресурсов (`accounts`, `apps`, `bluetooth`, `browser`, `calendar`, `calls`, `clipboard`, `contacts`, `device`, `location`, `media`, `notifications`, `sensors`, `sms`, `status`, `usage`, `wifi`), по `GET/POST/DELETE` + `GET /phone/summary` = 52 операции. Это очень чувствительные данные (SMS, журнал звонков, буфер обмена, геолокация, уведомления, Wi-Fi/Bluetooth), и khLink их не вызывает. Нужно: вынести в отдельный Swagger/тег `phone-telemetry`, не отдавать в клиентской документации, проверить, что сбор идёт с явным согласием пользователя и отдельными правами токена; у `POST /phone/*` описать `items` массивов (сейчас `body: array` без схемы, хотя модели `SmsLog`, `CallLog` и т.д. в `definitions` уже есть).
+- **`/admin/*`** — 15 операций (`/admin/users`, `/admin/chats`, `/admin/stats`, `/admin/broadcast`, `/admin/devices`, бан/роль и т.д.). Пометить тегом `admin`, описать требуемую роль (`role: admin`), не показывать в Swagger для обычного клиента.
+- **`/e2ee/*`** — `PUT /e2ee/prekeys`, `GET /e2ee/prekeys/{user_id}`, `POST /chats/{chat_id}/e2ee/enable`. Android вызывает только `e2ee/enable` (E2EE-обмена ключами в khLink нет) — пометить `experimental` или убрать из клиентского контракта.
+- **Дубли `definitions`**: убрать копии `modules_*` / `github_com_..._modules_*` (оставить один набор имён), переименовать одинаковые `MarkReadRequest` (message/notification) и `startCallRequest` (legacy/LiveKit) в уникальные имена.
+- **Регенерация**: после правок прогонять валидатор (`swagger-cli validate` / Spectral) и сверять пути с Retrofit-интерфейсами `applications/khlink/core/data/.../remote/api` — так расхождения вроде `body: object` или отсутствующих эндпоинтов будут ловиться в CI.
+
+### 9.9. Минимальный чек-лист правок Swagger
+
+- [ ] Для используемых khLink эндпоинтов — типизированный `data` + примеры `200/201` и ошибок `400/401/403/404/422`.
+- [ ] `PUT /chats/{chat_id}` и `POST /chats/{chat_id}/participants` — нормальные request-схемы; `SendMessageRequest.chat_id` не обязателен для path-версии.
+- [ ] Модели `Message` (`status`, `read_by`, `reactions`), `PublicUser` (`online`, `last_seen_at`, `bio`), `Presence`, `Call`/`LiveKitToken` (`client_url: ws(s)://`, `room_name`, `token`), `UploadedMedia`.
+- [ ] В описании `/ws` — `message.reaction`, `notification`, `typing`, `profile.updated` и поля payload; query-параметр `token`; `/socket.io/` и `/calls/ws` — `deprecated: true`; legacy `/calls/*` — `deprecated` или маппинг на LiveKit.
+- [ ] Политика доступа к медиа описана (публичные UUID или Bearer/подпись), валидация `type`/`file` для `/media/{type}/{file}`, `security` у `/socket.io/` или `deprecated`.
+- [ ] `POST /media/upload` — схема ответа; `POST /notifications/device` — контракт (п. 10); `MarkReadRequest`/`startCallRequest` переименованы, `definitions` без дублей.
+- [ ] `/phone/*` и `/admin/*` — отдельные теги/документы; в клиентском Swagger только то, что нужно khLink.
+
+---
+
+## 10. Push-регистрация устройств (`POST /notifications/device`)
+
+### Сейчас
+
+- В Swagger: `POST /notifications/device`, `security: BearerAuth`, тело `RegisterDeviceRequest`: обязательные `platform` (`ios|android|web`) и `token`; опционально `device_model`, `os_version`, `app_version`, `locale`, `timezone`. Ответ — `201 APIResponse` с `data: {}`.
+- В Android уже есть DTO `RegisterDeviceRequest(platform = "android", token, ...)` и `RegisterPushDeviceUseCase(token)`, который отправляет `{"platform":"android","token":"..."}` (пустые опциональные поля опускаются Gson). Но use-case пока **нигде не вызывается**, а Firebase/FCM в `applications/khlink` не подключён — реальный push-токен сейчас не регистрируется, уведомления работают локально по WS (`notification`/`message.new`, см. п. 6).
+- Не описано: upsert по токену или дубли, ответ с `id`, поведение при logout/смене аккаунта, формат push-сообщений и какие события вообще отправляются через FCM/APNs; `GET /user/devices` и `DELETE /user/devices/{platform}` существуют, но без схем.
+
+### Что нужно
+
+1. Описать контракт `POST /notifications/device`: upsert по `(platform, token)` (или `(user_id, platform, token)`), перепривязка токена к новому пользователю при смене аккаунта, ответ с `id` (и `updated_at`), ошибка `422` при отсутствии/невалидном `platform` или пустом `token`.
+2. Определиться с каналом доставки: если push (FCM) планируется — описать формат data-push (те же поля, что у WS `notification`/`message.new`/`call.started`: `type`, `chat_id`, `message_id`/`call_id`, `title`, `body`), обработку на Android (высокий приоритет для звонков, канал уведомлений, дедупликация с локальными по `message_id`), и что push не шлётся инициатору; если push не планируется — пометить эндпоинт как зарезервированный и оставить WS единственным каналом.
+3. Описать `GET /user/devices` (список устройств с `platform`, маскированным `token`, `updated_at`) и `DELETE /user/devices/{platform}` (отзыв push-токена при logout/удалении аккаунта; сейчас `AuthRepositoryImpl.logout` только чистит локальную сессию).
+
+### Контракт
+
+Регистрация:
+
+```http
+POST /notifications/device HTTP/1.1
+Authorization: Bearer <access_token_ktest1>
+Content-Type: application/json
+
+{
+  "platform": "android",
+  "token": "fcm-token-example",
+  "device_model": "Pixel 8",
+  "os_version": "14",
+  "app_version": "1.0.0",
+  "locale": "ru",
+  "timezone": "Europe/Moscow"
+}
+```
+
+Ожидаемый ответ `201 Created` (или `200 OK` при повторной регистрации того же токена):
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "1f82b0fe-43a8-4c14-9c41-2f5f0a7d9e10",
+    "platform": "android",
+    "token": "fcm-token-example",
+    "updated_at": "2026-12-19T12:00:00Z"
+  }
+}
+```
+
+Повторный вызов с тем же токеном не должен создавать дубль (тот же `id` или замена записи); при отсутствии `platform` — `400`/`422` с понятным `message`.
+
+### Проверка
+
+```bash
+curl -s -X POST "$BASE/notifications/device" -H "$AUTH1" -H "Content-Type: application/json" \
+  -d '{"platform":"android","token":"test-fcm-token-1"}'
+# 201/200, success:true, в data есть id
+curl -s -X POST "$BASE/notifications/device" -H "$AUTH1" -H "Content-Type: application/json" \
+  -d '{"platform":"android","token":"test-fcm-token-1"}'
+# upsert: не создаёт второй записи
+curl -s -X POST "$BASE/notifications/device" -H "$AUTH1" -H "Content-Type: application/json" \
+  -d '{"token":"test-fcm-token-1"}'
+# 400/422: platform обязателен
+curl -s "$BASE/user/devices" -H "$AUTH1"
+# список устройств без дублей
+```
+
+> ⚠️ При проверке на тестовом стенде используйте фиктивный токен (`test-fcm-token-1`) и удаляйте его после (`DELETE /user/devices/android` или очистка в БД), чтобы не копить мусор в push-регистрациях.
 
 ---
 
@@ -720,6 +1004,17 @@ AUTH2="Authorization: Bearer $TOKEN2"
   - Собрать: `.\gradlew.bat :applications:khlink:assembleDebug --console=plain --no-daemon`.
   - Проверить вручную: чужой профиль из шапки чата/контактов/поиска, отправка сообщения → прочтение вторым аккаунтом → синие галочки и сохранение после перезапуска, реакции add/remove у обоих, presence, входящий звонок и отклонение/завершение получателем, permission-flow при отказе в разрешениях.
 
+- [ ] **Swagger и push**
+  ```bash
+  # после правок Swagger: файл валиден, нет body:object у чатов, есть схемы моделей
+  jq '.paths["/chats/{chat_id}/participants"].post.parameters[1].schema' "$SWAGGER_FILE"
+  jq '.definitions | has("Message") and has("PublicUser")' "$SWAGGER_FILE"
+  curl -s -X POST "$BASE/notifications/device" -H "$AUTH1" -H "Content-Type: application/json" \
+    -d '{"platform":"android","token":"test-fcm-token-1"}'
+  # 201/200 с id в data; повторный вызов не создаёт дубль; без platform — 400/422
+  ```
+  Чек-лист правок Swagger — п. 9.9, контракт push — п. 10.
+
 ---
 
 ## Что уже готово на Android (чтобы не делать лишнего)
@@ -730,6 +1025,7 @@ AUTH2="Authorization: Bearer $TOKEN2"
 - `NotificationCenter` фильтрует собственные `message.new`/`call.started`, отменяет уведомления чата/звонка при открытии, поддерживает reply/mark-read/decline.
 - `CallViewModel`/`CallScreen`: permission-flow с объясняющим экраном, настройками и повторной проверкой при `ON_RESUME`; `normalizeLiveKitUrl` (`http→ws`, `https→wss`).
 - `PresenceRepositoryImpl` обрабатывает WS-присутствие и `GET /user/presence`.
+- Push: в data-слое есть `RegisterDeviceRequest(platform = "android", token, ...)` и `RegisterPushDeviceUseCase`, но вызов из UI не подключён и FCM/Firebase в приложении отсутствует.
 - Unit-тесты: `MessageModelTest`, `TimeFormatTest`, `LiveKitUrlTest`.
 
 ## Тестовые данные
