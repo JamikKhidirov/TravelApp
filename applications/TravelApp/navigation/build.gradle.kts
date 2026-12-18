@@ -56,6 +56,7 @@ dependencies {
     androidTestImplementation(libs.androidx.espresso.core)
     implementation(project(":applications:TravelApp:feature:home"))
     implementation(project(":applications:TravelApp:feature:search"))
+    implementation(project(":applications:TravelApp:feature:gotravel"))
     implementation(project(":core:common"))
 
 

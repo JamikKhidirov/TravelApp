@@ -15,6 +15,11 @@ android {
         version = release(36)
     }
 
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
+
 
     // 1. Создаем конфиг для подписи
     signingConfigs {
@@ -93,6 +98,7 @@ dependencies {
     implementation(project(":applications:TravelApp:feature:home"))
     implementation(project(":applications:TravelApp:feature:search"))
     implementation(project(":applications:TravelApp:feature:favorites"))
+    implementation(project(":applications:TravelApp:feature:gotravel"))
     implementation(project(":applications:TravelApp:navigation"))
 
 
@@ -105,6 +111,14 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.0")
 
 
+    // build.gradle.kts (module)
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.0")
+    testImplementation("io.mockk:mockk:1.13.10")
+    testImplementation("com.google.truth:truth:1.4.2") // опционально, для ассертов
+    testImplementation("app.cash.turbine:turbine:1.1.0") // для тестов Flow
+
+
+    testImplementation("org.robolectric:robolectric:4.13")
     // ... ваши зависимости
     implementation(libs.hilt.android)
     debugImplementation(libs.leakcanary)
