@@ -42,7 +42,13 @@ data class CallUiState(
     val isSpeakerOn: Boolean = true,
     val participants: List<CallParticipantUi> = emptyList(),
     val localVideoTrack: CallVideoTrack? = null,
-    val error: String? = null
+    val error: String? = null,
+    /** Показан экран запроса разрешений (микрофон/камера) вместо ошибки звонка. */
+    val permissionsDenied: Boolean = false,
+    /** Пользователь отметил «Больше не спрашивать» — нужны настройки приложения. */
+    val permissionsPermanentlyDenied: Boolean = false,
+    /** Запрошенные разрешения нужны для ответа на входящий звонок. */
+    val permissionsForAnswer: Boolean = false
 ) {
     val isConnecting: Boolean
         get() = phase == CallPhase.PREPARING || phase == CallPhase.CONNECTING
@@ -63,11 +69,23 @@ sealed interface CallIntent {
     data object ToggleSpeaker : CallIntent
     data object SwitchCamera : CallIntent
     data object Retry : CallIntent
-    data object PermissionsDenied : CallIntent
+
+    /** Пользователь отказал в разрешениях — показываем объяснение, а не ERROR. */
+    data class PermissionsDenied(
+        val forAnswer: Boolean,
+        val permanentlyDenied: Boolean
+    ) : CallIntent
+
+    /** Разрешения выданы — продолжаем ответ/подключение. */
+    data class PermissionsGranted(val forAnswer: Boolean) : CallIntent
+
+    /** Открыть системные настройки приложения для выдачи разрешений. */
+    data object OpenSettings : CallIntent
 }
 
 /** Одноразовые эффекты экрана звонка. */
 sealed interface CallEffect {
     data object Close : CallEffect
+    data object OpenSettings : CallEffect
     data class ShowNotice(val message: String) : CallEffect
 }

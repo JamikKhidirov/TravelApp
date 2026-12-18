@@ -13,6 +13,12 @@ class GetProfileUseCase @Inject constructor(
     suspend operator fun invoke(): KhResult<User> = repository.profile()
 }
 
+class GetUserUseCase @Inject constructor(
+    private val repository: UserRepository
+) {
+    suspend operator fun invoke(userId: String): KhResult<User> = repository.user(userId)
+}
+
 class UpdateProfileUseCase @Inject constructor(
     private val repository: UserRepository
 ) {

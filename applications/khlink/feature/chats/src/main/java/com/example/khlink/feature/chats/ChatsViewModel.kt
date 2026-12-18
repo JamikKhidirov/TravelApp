@@ -5,8 +5,12 @@ import androidx.lifecycle.viewModelScope
 import com.example.khlink.core.common.KhResult
 import com.example.khlink.core.domain.realtime.RealtimeService
 import com.example.khlink.core.domain.model.Chat
+import com.example.khlink.core.domain.model.User
+import com.example.khlink.core.domain.model.UserPresence
 import com.example.khlink.core.domain.repository.AuthRepository
 import com.example.khlink.core.domain.usecase.GetChatsUseCase
+import com.example.khlink.core.domain.usecase.ObservePresenceUseCase
+import com.example.khlink.core.domain.usecase.RefreshPresenceUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -53,6 +57,8 @@ data class ChatsUiState(
 @HiltViewModel
 class ChatsViewModel @Inject constructor(
     private val getChatsUseCase: GetChatsUseCase,
+    private val observePresenceUseCase: ObservePresenceUseCase,
+    private val refreshPresenceUseCase: RefreshPresenceUseCase,
     authRepository: AuthRepository,
     realtimeService: RealtimeService
 ) : ViewModel() {
@@ -110,6 +116,18 @@ class ChatsViewModel @Inject constructor(
             }
         }
 
+        viewModelScope.launch {
+            observePresenceUseCase().collect { presence ->
+                _uiState.update { state ->
+                    state.copy(
+                        chats = state.chats.map { chat ->
+                            chat.withPresence(presence)
+                        }
+                    )
+                }
+            }
+        }
+
         load(showLoading = true)
     }
 
@@ -142,13 +160,26 @@ class ChatsViewModel @Inject constructor(
             }
 
             when (val result = getChatsUseCase()) {
-                is KhResult.Success -> _uiState.update {
-                    it.copy(
-                        chats = result.data,
-                        isLoading = false,
-                        isRefreshing = false,
-                        error = null
-                    )
+                is KhResult.Success -> {
+                    val presence = runCatching {
+                        // Подтягиваем presence по собеседникам перед отображением.
+                        val peerIds = result.data
+                            .flatMap { chat -> chat.participants.map { it.id } }
+                            .filter { it.isNotBlank() && it != _uiState.value.currentUserId }
+                            .distinct()
+                        if (peerIds.isNotEmpty()) {
+                            refreshPresenceUseCase(peerIds)
+                        }
+                        observePresenceUseCase().value
+                    }.getOrNull().orEmpty()
+                    _uiState.update {
+                        it.copy(
+                            chats = result.data.map { chat -> chat.withPresence(presence) },
+                            isLoading = false,
+                            isRefreshing = false,
+                            error = null
+                        )
+                    }
                 }
 
                 is KhResult.Failure -> _uiState.update {
@@ -160,5 +191,18 @@ class ChatsViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    private fun Chat.withPresence(presence: Map<String, UserPresence>): Chat {
+        if (presence.isEmpty()) return this
+        return copy(
+            participants = participants.map { user ->
+                val p = presence[user.id] ?: return@map user
+                user.copy(
+                    isOnline = p.isOnline,
+                    lastSeen = p.lastSeen ?: user.lastSeen
+                )
+            }
+        )
     }
 }

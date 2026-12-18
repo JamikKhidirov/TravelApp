@@ -88,6 +88,7 @@ class KhLinkMapper @Inject constructor(
         val id = dto.id ?: fallbackId ?: dto.username ?: return null
         val username = dto.username.orEmpty()
         val display = dto.displayName.orEmpty().ifBlank { username }
+        val known = directory.get(id)
         val fresh = User(
             id = id,
             username = username,
@@ -97,7 +98,9 @@ class KhLinkMapper @Inject constructor(
             phone = dto.phone,
             status = dto.status,
             // `status` в PublicUser — статус аккаунта (active/banned), а не онлайн.
-            isOnline = false,
+            // Присутствие приходит из presence-событий/GET /user/presence и кэшируется в directory.
+            isOnline = dto.isOnline ?: known?.isOnline ?: false,
+            lastSeen = dto.lastSeenAt?.takeIf { it.isNotBlank() } ?: known?.lastSeen,
             role = dto.role,
             emailVerified = dto.emailVerified ?: false,
             phoneVerified = dto.phoneVerified ?: false,

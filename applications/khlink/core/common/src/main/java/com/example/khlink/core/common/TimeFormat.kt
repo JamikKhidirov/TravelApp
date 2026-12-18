@@ -86,11 +86,18 @@ fun String?.asLastSeen(): String {
     val date = parseDate() ?: return "не в сети"
     val now = System.currentTimeMillis()
     val diff = now - date.time
+    val nowCal = Calendar.getInstance()
+    val thenCal = Calendar.getInstance().apply { time = date }
+    val sameYear = nowCal.get(Calendar.YEAR) == thenCal.get(Calendar.YEAR)
+    val dayDiff = nowCal.get(Calendar.DAY_OF_YEAR) - thenCal.get(Calendar.DAY_OF_YEAR)
+    val time = SimpleDateFormat("HH:mm", RU).format(date)
     return when {
-        diff < 60_000 -> "был(а) только что"
-        diff < 3_600_000 -> "был(а) ${diff / 60_000} мин назад"
-        diff < 86_400_000 -> "был(а) ${diff / 3_600_000} ч назад"
-        else -> "был(а) ${SimpleDateFormat("d MMMM", RU).format(date)}"
+        diff in 0 until 60_000 -> "был(а) только что"
+        diff in 0 until 3_600_000 -> "был(а) ${diff / 60_000} мин назад"
+        sameYear && dayDiff == 0 -> "был(а) сегодня в $time"
+        sameYear && dayDiff == 1 -> "был(а) вчера в $time"
+        sameYear -> "был(а) ${SimpleDateFormat("d MMMM", RU).format(date)} в $time"
+        else -> "был(а) ${SimpleDateFormat("d MMMM yyyy", RU).format(date)} в $time"
     }
 }
 

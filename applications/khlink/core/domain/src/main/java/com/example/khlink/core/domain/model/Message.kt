@@ -2,11 +2,68 @@ package com.example.khlink.core.domain.model
 
 enum class MessageType { TEXT, VOICE, IMAGE, VIDEO, DOCUMENT, UNKNOWN }
 
+/** Статус доставки исходящего сообщения для галочек в UI. */
+enum class MessageDeliveryState {
+    /** Ещё отправляется (pending) — одна галочка. */
+    SENDING,
+
+    /** Отправлено на сервер — две галочки. */
+    SENT,
+
+    /** Прочитано получателем — две галочки синего цвета. */
+    READ
+}
+
 data class MessageReaction(
     val emoji: String,
     val count: Int = 1,
     val users: List<String> = emptyList()
 )
+
+/**
+ * Оптимистично переключает реакцию [emoji] для пользователя [userId]:
+ * добавляет/убирает его в [MessageReaction.users] и пересчитывает [MessageReaction.count].
+ */
+fun List<MessageReaction>.toggleReaction(emoji: String, userId: String?): List<MessageReaction> {
+    val actor = userId?.takeIf { it.isNotBlank() } ?: "me"
+    val existing = firstOrNull { it.emoji == emoji }
+    val users = existing?.users.orEmpty()
+    return when {
+        existing == null -> this + MessageReaction(
+            emoji = emoji,
+            count = 1,
+            users = listOf(actor)
+        )
+
+        users.contains(actor) -> {
+            val nextUsers = users.filterNot { it == actor }
+            val nextCount = maxOf((existing.count - 1).coerceAtLeast(0), nextUsers.size)
+            if (nextCount <= 0) {
+                filterNot { it.emoji == emoji }
+            } else {
+                map {
+                    if (it.emoji == emoji) {
+                        it.copy(count = nextCount, users = nextUsers)
+                    } else {
+                        it
+                    }
+                }
+            }
+        }
+
+        else -> {
+            val nextUsers = (users + actor).distinct()
+            val nextCount = maxOf(existing.count + 1, nextUsers.size)
+            map {
+                if (it.emoji == emoji) {
+                    it.copy(count = nextCount, users = nextUsers)
+                } else {
+                    it
+                }
+            }
+        }
+    }
+}
 
 data class Message(
     val id: String,
@@ -29,10 +86,22 @@ data class Message(
     val scheduledAt: String? = null,
     val status: String? = null,
     val readBy: List<String> = emptyList(),
-    val reactions: List<MessageReaction> = emptyList()
+    val reactions: List<MessageReaction> = emptyList(),
+    /** Локальное optimistic-сообщение ещё отправляется на сервер. */
+    val isSending: Boolean = false
 ) {
     fun isMine(currentUserId: String?): Boolean =
         !senderId.isNullOrBlank() && senderId == currentUserId
+
+    val deliveryState: MessageDeliveryState
+        get() = when {
+            isRead -> MessageDeliveryState.READ
+            isSending || status.equals("sending", ignoreCase = true) ||
+                status.equals("pending", ignoreCase = true) ||
+                status.equals("failed", ignoreCase = true) -> MessageDeliveryState.SENDING
+
+            else -> MessageDeliveryState.SENT
+        }
 
     /**
      * Применяет к сообщению одно событие `message.read`.
