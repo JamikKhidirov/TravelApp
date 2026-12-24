@@ -1,4 +1,4 @@
-package com.example.khlink.feature.auth
+ package com.example.khlink.feature.auth
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -60,6 +60,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -70,8 +71,13 @@ import com.example.khlink.core.designsystem.components.KhSegmentedControl
 import com.example.khlink.core.designsystem.components.KhErrorBanner
 import com.example.khlink.core.designsystem.components.LinkText
 import com.example.khlink.core.designsystem.theme.KhLinkGradients
+import com.example.khlink.core.domain.usecase.ForgotPasswordUseCase
+import com.example.khlink.feature.auth.components.AuthModeSwitch
+import com.example.khlink.feature.auth.components.ForgotPasswordDialog
+import com.example.khlink.feature.auth.components.KhAuthField
+import com.example.khlink.feature.auth.components.authFieldColors
 
-/**
+ /**
  * Вход и регистрация.
  *
  * Экран намеренно построен как «визитка» приложения: градиентная шапка,
@@ -153,7 +159,7 @@ fun AuthScreen(
                             text = if (state.mode == AuthMode.LOGIN) {
                                 "Продолжайте общение там, где остановились."
                             } else {
-                                "Пара шагов — и вы в khLink."
+                                "Пара шагов - и вы в khLink."
                             },
                             color = Color.White.copy(alpha = 0.82f),
                             style = MaterialTheme.typography.bodyMedium
@@ -379,197 +385,91 @@ fun AuthScreen(
     }
 }
 
-@Composable
-private fun KhAuthField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    keyboardType: KeyboardType
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text(label) },
-        leadingIcon = {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        },
-        singleLine = true,
-        shape = RoundedCornerShape(16.dp),
-        textStyle = MaterialTheme.typography.bodyMedium,
-        keyboardOptions = KeyboardOptions(
-            keyboardType = keyboardType,
-            imeAction = ImeAction.Next
-        ),
-        colors = authFieldColors()
-    )
-}
 
-@Composable
-private fun authFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-    focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
-    unfocusedBorderColor = Color.Transparent,
-    cursorColor = MaterialTheme.colorScheme.primary,
-    focusedLabelColor = MaterialTheme.colorScheme.primary,
-    unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant
-)
 
-@Composable
-private fun AuthModeSwitch(
-    mode: AuthMode,
-    onSwitch: (AuthMode) -> Unit
-) {
-    val isLogin = mode == AuthMode.LOGIN
-    val accent by animateColorAsState(
-        targetValue = MaterialTheme.colorScheme.primary,
-        animationSpec = tween(200),
-        label = "authSwitchAccent"
-    )
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-    ) {
-        Text(
-            text = if (isLogin) "Нет аккаунта?" else "Уже есть аккаунт?",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.size(6.dp))
-        Text(
-            text = if (isLogin) "Зарегистрироваться" else "Войти",
-            style = MaterialTheme.typography.bodyMedium,
-            color = accent,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier
-                .clickable {
-                    onSwitch(if (isLogin) AuthMode.REGISTER else AuthMode.LOGIN)
-                }
-                .padding(vertical = 4.dp)
-        )
-    }
-}
+ @Preview(
+     name = "Auth — Вход",
+     showBackground = true,
+     showSystemUi = true,
+     locale = "ru",
+     device = "id:pixel_7"
+ )
+ @Composable
+ private fun AuthScreenLoginPreview() {
+     // Создаём фейковый ViewModel для превью, чтобы не зависеть от Hilt
+     val fakeViewModel = FakeAuthViewModel(
+         initialState = AuthUiState(
+             mode = AuthMode.LOGIN,
+             email = "user@example.com",
+             password = "password123"
+         )
+     )
+     MaterialTheme {
+         AuthScreen(
+             onAuthorized = {},
+             viewModel = fakeViewModel
+         )
+     }
+ }
 
-@Composable
-private fun ForgotPasswordDialog(
-    email: String,
-    loading: Boolean,
-    message: String?,
-    onEmailChange: (String) -> Unit,
-    onSend: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    Dialog(onDismissRequest = { if (!loading) onDismiss() }) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 18.dp
-        ) {
-            Column(
-                modifier = Modifier
-                    .imePadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(22.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .background(
-                            Brush.linearGradient(KhLinkGradients.primary),
-                            CircleShape
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Email,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    text = "Восстановление пароля",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "Укажите email аккаунта — мы отправим ссылку для сброса пароля.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(16.dp))
-                OutlinedTextField(
-                    value = email,
-                    onValueChange = onEmailChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Email") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    textStyle = MaterialTheme.typography.bodyMedium,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Email,
-                        imeAction = ImeAction.Done
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onDone = { if (!loading) onSend() }
-                    ),
-                    colors = authFieldColors()
-                )
-                if (!message.isNullOrBlank()) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (message.contains("отправлено", ignoreCase = true)) {
-                            MaterialTheme.colorScheme.secondary
-                        } else {
-                            MaterialTheme.colorScheme.error
-                        }
-                    )
-                }
-                Spacer(Modifier.height(16.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clickable(enabled = !loading, onClick = onDismiss),
-                        shape = RoundedCornerShape(15.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = "Отмена",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                                    alpha = if (loading) 0.5f else 1f
-                                )
-                            )
-                        }
-                    }
-                    Box(modifier = Modifier.weight(1f)) {
-                        GradientButton(
-                            text = "Отправить",
-                            onClick = onSend,
-                            loading = loading,
-                            modifier = Modifier.height(48.dp)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
+ @Preview(
+     name = "Auth — Регистрация",
+     showBackground = true,
+     showSystemUi = true,
+     locale = "ru",
+     device = "id:pixel_7"
+ )
+ @Composable
+ private fun AuthScreenRegisterPreview() {
+     val fakeViewModel = FakeAuthViewModel(
+         initialState = AuthUiState(
+             mode = AuthMode.REGISTER,
+             username = "newuser",
+             phone = "+7 999 123-45-67",
+             email = "new@example.com",
+             password = "password123"
+         )
+     )
+     MaterialTheme {
+         AuthScreen(
+             onAuthorized = {},
+             viewModel = fakeViewModel
+         )
+     }
+ }
+
+ @Preview(
+     name = "Auth — 2FA",
+     showBackground = true,
+     showSystemUi = true,
+     locale = "ru",
+     device = "id:pixel_7"
+ )
+ @Composable
+ private fun AuthScreenTwoFactorPreview() {
+     val fakeViewModel = FakeAuthViewModel(
+         initialState = AuthUiState(
+             mode = AuthMode.LOGIN,
+             twoFactorRequired = true,
+             twoFactorCode = "123456"
+         )
+     )
+     MaterialTheme {
+         AuthScreen(
+             onAuthorized = {},
+             viewModel = fakeViewModel
+         )
+     }
+ }
+
+ @Composable
+ private fun FakeAuthViewModel(
+     initialState: AuthUiState
+ ): AuthViewModel {
+
+     error(
+         "Замените FakeAuthViewModel на реальный способ создания " +
+                 "AuthViewModel в превью. См. комментарий ниже."
+     )
+ }
