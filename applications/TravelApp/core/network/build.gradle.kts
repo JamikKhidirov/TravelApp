@@ -14,12 +14,20 @@ android {
         version = release(36)
     }
 
+
     defaultConfig {
         minSdk = 24
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")
 
+        // Адрес GoTravel API. Можно переопределить: -Pgotravel.baseUrl=http://...
+        // Подробности — в gradle.properties и GotravelConfig.kt.
+        buildConfigField(
+            "String",
+            "GOTRAVEL_BASE_URL",
+            "\"${project.findProperty("gotravel.baseUrl") ?: "http://10.0.2.2:8080/"}\""
+        )
     }
 
     buildTypes {
@@ -37,6 +45,9 @@ android {
     }
     kotlinOptions {
         jvmTarget = "11"
+    }
+    buildFeatures {
+        buildConfig = true
     }
 
 }
@@ -70,6 +81,12 @@ dependencies {
 
 
     implementation(project(":core:common"))
+    api(project(":core:network:telegram"))
+    testImplementation(project(":core:network:telegram"))
+
+
+
+
 
 }
 
