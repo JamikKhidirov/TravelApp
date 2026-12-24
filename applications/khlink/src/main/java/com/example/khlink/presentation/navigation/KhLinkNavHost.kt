@@ -39,12 +39,14 @@ import dagger.hilt.android.EntryPointAccessors
 fun KhLinkNavHost() {
     val navController = rememberNavController()
     val context = LocalContext.current
-    val notificationRouter = remember {
+    val notificationEntryPoint = remember {
         EntryPointAccessors.fromApplication(
             context.applicationContext,
             NotificationEntryPoint::class.java
-        ).notificationRouter()
+        )
     }
+    val notificationRouter = remember { notificationEntryPoint.notificationRouter() }
+    val notificationCenter = remember { notificationEntryPoint.notificationCenter() }
     val pendingTarget by notificationRouter.target.collectAsState()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -59,6 +61,7 @@ fun KhLinkNavHost() {
         }
         when (target) {
             is NotificationTarget.OpenChat -> {
+                notificationCenter.onChatOpened(target.chatId)
                 navController.navigate(
                     KhLinkRoutes.chat(
                         chatId = target.chatId,
@@ -70,6 +73,9 @@ fun KhLinkNavHost() {
             }
 
             is NotificationTarget.OpenCall -> {
+                if (target.autoAnswer) {
+                    notificationCenter.cancelCall(target.callId)
+                }
                 navController.navigate(
                     KhLinkRoutes.call(
                         callId = target.callId,
@@ -105,6 +111,8 @@ fun KhLinkNavHost() {
         composable(KhLinkRoutes.SPLASH) {
             SplashScreen(
                 versionName = BuildConfig.VERSION_NAME,
+                // Входящий звонок из full-screen intent не ждёт анимацию сплэша.
+                fastStart = pendingTarget is NotificationTarget.OpenCall,
                 onFinished = { authorized ->
                     val destination = if (authorized) {
                         KhLinkRoutes.MAIN
@@ -140,6 +148,7 @@ fun KhLinkNavHost() {
                     }
                     val avatar = chat.avatarUrl
                         ?: chat.participants.firstOrNull()?.avatarUrl
+                    notificationCenter.onChatOpened(chat.id)
                     navController.navigate(
                         KhLinkRoutes.chat(
                             chatId = chat.id,
@@ -223,9 +232,18 @@ fun KhLinkNavHost() {
             )
         ) { entry ->
             val autoAnswer = entry.arguments?.getString("answer") == "true"
+            val callIdArg = entry.arguments?.getString("callId").orEmpty()
             CallScreen(
-                onClose = { navController.popBackStack() },
-                autoAnswer = autoAnswer
+                onClose = {
+                    // Экран звонка закрыт (отклонили, завершили, ошибка) —
+                    // снимаем уведомление и останавливаем рингтон.
+                    if (callIdArg.isNotBlank()) notificationCenter.cancelCall(callIdArg)
+                    navController.popBackStack()
+                },
+                autoAnswer = autoAnswer,
+                onAnswered = {
+                    if (callIdArg.isNotBlank()) notificationCenter.cancelCall(callIdArg)
+                }
             )
         }
     }

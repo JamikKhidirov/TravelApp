@@ -16,6 +16,10 @@ data class UserDto(
     /** Статус аккаунта (active/banned), а не присутствие. */
     val status: String? = null,
     val role: String? = null,
+    val bio: String? = null,
+    /** Присутствие: `online` и `last_seen_at` (null, пока пользователь онлайн). */
+    val online: Boolean? = null,
+    @SerializedName("last_seen_at") val lastSeenAt: String? = null,
     @SerializedName("created_at") val createdAt: String? = null
 )
 

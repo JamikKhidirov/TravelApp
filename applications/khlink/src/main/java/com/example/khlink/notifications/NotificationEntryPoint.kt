@@ -15,4 +15,5 @@ interface NotificationEntryPoint {
     fun markChatReadUseCase(): MarkChatReadUseCase
     fun endCallUseCase(): EndCallUseCase
     fun notificationRouter(): NotificationRouter
+    fun notificationCenter(): NotificationCenter
 }
