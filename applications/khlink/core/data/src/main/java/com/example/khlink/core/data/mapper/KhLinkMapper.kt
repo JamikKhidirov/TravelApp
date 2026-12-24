@@ -50,8 +50,8 @@ import javax.inject.Singleton
  *
  * Контракт backend:
  *  - конверт `{success, data, error, meta}`;
- *  - `PublicUser` без bio/online/last_seen (статус аккаунта != присутствие);
- *  - `PublicChat.participants` — массив UUID;
+ *  - `PublicUser` содержит bio/online/last_seen_at (статус аккаунта != присутствие);
+ *  - `PublicChat.participants` — массив UUID, `members` — подробные участники (username/display_name/role);
  *  - `PublicMessage` c reply_to_id/reply_preview/reactions/pinned/edited_at/...;
  *  - контакты и запросы — прямые массивы `[]PublicUser`;
  *  - относительные ссылки на медиа/аватары достраиваются до [KhLinkConfig.baseUrl].
@@ -95,9 +95,11 @@ class KhLinkMapper @Inject constructor(
             avatarUrl = absoluteUrl(dto.avatarUrl),
             email = dto.email,
             phone = dto.phone,
+            bio = dto.bio,
             status = dto.status,
-            // `status` в PublicUser — статус аккаунта (active/banned), а не онлайн.
-            isOnline = false,
+            // `status` в PublicUser — статус аккаунта (active/banned), присутствие — в `online`.
+            isOnline = dto.online ?: false,
+            lastSeen = dto.lastSeenAt,
             role = dto.role,
             emailVerified = dto.emailVerified ?: false,
             phoneVerified = dto.phoneVerified ?: false,
@@ -177,7 +179,9 @@ class KhLinkMapper @Inject constructor(
         val dto = runCatching { gson.fromJson(obj, ChatDto::class.java) }.getOrNull() ?: return null
         val id = dto.id ?: obj.stringAny("chat_id") ?: return null
 
-        val participantIds = parseChatParticipantIds(dto.participants ?: obj.get("participants"))
+        val memberIds = parseChatMembers(obj.get("members"))
+        val participantIds = (parseChatParticipantIds(dto.participants ?: obj.get("participants")) + memberIds)
+            .distinct()
         directory.putChatParticipants(id, participantIds)
         val participants = participantIds.mapNotNull { directory.resolve(it) }
 
@@ -205,6 +209,24 @@ class KhLinkMapper @Inject constructor(
     fun chats(element: JsonElement?, currentUserId: String?): List<Chat> =
         element.extractList("chats", "items", "results")
             .mapNotNull { chat(it, currentUserId) }
+
+    /**
+     * `PublicChat.members` — подробные участники `{user_id, username, display_name, role, joined_at}`.
+     * Кладём их в справочник, чтобы имена были доступны без запроса `GET /users/{id}`.
+     */
+    private fun parseChatMembers(element: JsonElement?): List<String> {
+        val array = element.normalized()?.asArrayOrNull() ?: return emptyList()
+        return array.mapNotNull { item ->
+            val obj = item.asObjectOrNull() ?: return@mapNotNull null
+            val memberId = obj.stringAny("user_id", "id", "uuid")
+            val dto = runCatching { gson.fromJson(obj, UserDto::class.java) }.getOrNull()
+            when {
+                dto != null -> user(dto, fallbackId = memberId)
+                memberId != null -> directory.resolve(memberId)
+            }
+            memberId ?: dto?.id
+        }.filter { it.isNotBlank() }.distinct()
+    }
 
     private fun parseChatParticipantIds(element: JsonElement?): List<String> {
         val normalized = element.normalized() ?: return emptyList()

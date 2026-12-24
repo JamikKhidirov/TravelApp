@@ -17,6 +17,8 @@ internal sealed interface ParsedNotification {
         val callId: String,
         val chatId: String?,
         val initiatorId: String?,
+        val userId: String? = null,
+        val callerName: String? = null,
         val video: Boolean
     ) : ParsedNotification
 
@@ -33,6 +35,10 @@ internal sealed interface ParsedNotification {
  * - `notification` — in-app уведомление (`chat_id`, `message_id`, `title`, `body`, `type`, `read`);
  * - `call.started` — `{"call": {...}, "room_name": "..."}`;
  * - `call.ended` — `{"call_id": "..."}`.
+ *
+ * Сервер в разных версиях/событиях присылает id пользователя под разными именами
+ * (`sender_id`, `user_id`, `from`, `initiator_id`, `userId`, `initiatorId`, вложенный
+ * `sender`/`initiator` объект), поэтому парсер поддерживает алиасы.
  */
 internal object NotificationPayloadParser {
 
@@ -67,7 +73,11 @@ internal object NotificationPayloadParser {
             )
 
             "call.ended" -> {
-                val callId = json.stringOrNull("call_id") ?: fallbackCallId
+                val callObject = json.optJSONObject("call")
+                val callId = json.firstString("call_id", "callId")
+                    ?: callObject?.firstString("id", "call_id", "callId")
+                    ?: json.firstString("id")
+                    ?: fallbackCallId
                 ParsedNotification.CallEnded(callId)
             }
 
@@ -80,21 +90,21 @@ internal object NotificationPayloadParser {
         fallbackChatId: String?,
         fallbackMessageId: String?
     ): ParsedNotification.Message? {
-        val chatId = json.stringOrNull("chat_id")
-            ?: json.stringOrNull("chatId")
+        val chatId = json.firstString("chat_id", "chatId")
             ?: fallbackChatId
             ?: return null
-        val messageId = json.stringOrNull("id")
-            ?: json.stringOrNull("message_id")
+        val messageId = json.firstString("id", "message_id", "messageId")
             ?: fallbackMessageId
-        val senderId = json.stringOrNull("sender_id") ?: json.stringOrNull("senderId")
-        val type = json.stringOrNull("type")
-        val text = json.stringOrNull("text")
+        val senderId = json.userIdValue()
+        val type = json.firstString("type")
+        val text = json.firstString("text")
+        val senderName = json.firstString("sender_name", "senderName", "sender_username")
+            ?: json.optJSONObject("sender")?.firstString("name", "display_name", "username")
         return ParsedNotification.Message(
             messageId = messageId,
             chatId = chatId,
             senderId = senderId,
-            title = json.stringOrNull("sender_name") ?: json.stringOrNull("title"),
+            title = senderName ?: json.firstString("title"),
             body = buildMessagePreview(type, text),
             type = type
         )
@@ -106,21 +116,22 @@ internal object NotificationPayloadParser {
         fallbackMessageId: String?
     ): ParsedNotification.Message? {
         if (json.optBoolean("read", false)) return null
-        val chatId = json.stringOrNull("chat_id")
-            ?: json.stringOrNull("chatId")
+        val chatId = json.firstString("chat_id", "chatId")
             ?: fallbackChatId
             ?: return null
-        val messageId = json.stringOrNull("message_id")
-            ?: json.stringOrNull("messageId")
+        val messageId = json.firstString("message_id", "messageId")
             ?: fallbackMessageId
-        val type = json.stringOrNull("type")
-        val title = json.stringOrNull("title") ?: "Новое сообщение"
-        val body = json.stringOrNull("body")?.takeIf { it.isNotBlank() }
-            ?: buildMessagePreview(type, null)
+        val senderId = json.userIdValue()
+        val type = json.firstString("type")
+        val senderName = json.firstString("sender_name", "senderName", "sender_username")
+            ?: json.optJSONObject("sender")?.firstString("name", "display_name", "username")
+        val title = json.firstString("title") ?: senderName ?: "Новое сообщение"
+        val body = json.firstString("body")?.takeIf { it.isNotBlank() }
+            ?: buildMessagePreview(type, json.firstString("text"))
         return ParsedNotification.Message(
             messageId = messageId,
             chatId = chatId,
-            senderId = null,
+            senderId = senderId,
             title = title,
             body = body,
             type = type
@@ -133,24 +144,53 @@ internal object NotificationPayloadParser {
         fallbackCallId: String?
     ): ParsedNotification.CallStarted? {
         val call = json.optJSONObject("call")
-        val callId = call?.stringOrNull("id")
-            ?: json.stringOrNull("call_id")
-            ?: json.stringOrNull("id")
+        val callId = call?.firstString("id", "call_id", "callId")
+            ?: json.firstString("call_id", "callId", "id")
             ?: fallbackCallId
             ?: return null
-        val chatId = call?.stringOrNull("chat_id")
-            ?: json.stringOrNull("chat_id")
+        val chatId = call?.firstString("chat_id", "chatId")
+            ?: json.firstString("chat_id", "chatId")
             ?: fallbackChatId
-        val initiatorId = call?.stringOrNull("initiator")
-            ?: json.stringOrNull("initiator")
-        val callType = call?.stringOrNull("type") ?: json.stringOrNull("type")
+        val initiatorId = call?.firstId("initiator", "initiator_id", "initiatorId", "from", "user_id", "userId")
+            ?: json.firstId("initiator", "initiator_id", "initiatorId", "from")
+        val userId = call?.firstString("user_id", "userId")
+            ?: json.firstString("user_id", "userId")
+        val initiatorObject = call?.optJSONObject("initiator")
+            ?: json.optJSONObject("initiator")
+            ?: call?.optJSONObject("from")
+            ?: json.optJSONObject("from")
+        val callerName = call?.firstString(
+            "caller_name", "callerName", "initiator_name", "initiatorName",
+            "peer_name", "peerName", "from_name", "sender_name"
+        ) ?: json.firstString(
+            "caller_name", "callerName", "initiator_name", "initiatorName",
+            "peer_name", "peerName", "from_name", "sender_name"
+        ) ?: initiatorObject?.firstString("name", "display_name", "displayName", "username")
+        val callType = call?.firstString("type", "call_type", "media_type")
+            ?: json.firstString("type", "call_type", "media_type")
+        val video = callType.equals("video", ignoreCase = true) ||
+            call?.optBoolean("video", false) == true ||
+            json.optBoolean("video", false)
         return ParsedNotification.CallStarted(
             callId = callId,
             chatId = chatId,
             initiatorId = initiatorId,
-            video = callType.equals("video", ignoreCase = true)
+            userId = userId,
+            callerName = callerName,
+            video = video
         )
     }
+
+    private fun JSONObject.userIdValue(): String? =
+        stringOrObjectId("sender_id")
+            ?: stringOrObjectId("senderId")
+            ?: stringOrObjectId("user_id")
+            ?: stringOrObjectId("userId")
+            ?: stringOrObjectId("from")
+            ?: stringOrObjectId("initiator_id")
+            ?: stringOrObjectId("initiatorId")
+            ?: stringOrObjectId("sender")
+            ?: optJSONObject("sender")?.firstString("id", "user_id", "userId")
 
     private fun buildMessagePreview(type: String?, text: String?): String {
         val trimmedText = text?.trim().orEmpty()
@@ -164,9 +204,34 @@ internal object NotificationPayloadParser {
         }
     }
 
+    private fun JSONObject.firstString(vararg keys: String): String? {
+        for (key in keys) {
+            stringOrNull(key)?.let { return it }
+        }
+        return null
+    }
+
+    private fun JSONObject.firstId(vararg keys: String): String? {
+        for (key in keys) {
+            stringOrObjectId(key)?.let { return it }
+        }
+        return null
+    }
+
+    private fun JSONObject.stringOrObjectId(key: String): String? {
+        if (!has(key) || isNull(key)) return null
+        return when (val raw = opt(key)) {
+            is String -> raw.trim().takeIf { it.isNotEmpty() && it != "null" }
+            is JSONObject -> raw.firstString("id", "user_id", "userId")
+            else -> null
+        }
+    }
+
     private fun JSONObject.stringOrNull(key: String): String? {
         if (!has(key) || isNull(key)) return null
-        val value = optString(key, "").trim()
+        val raw = opt(key)
+        if (raw !is String) return null
+        val value = raw.trim()
         return value.takeIf { it.isNotEmpty() && it != "null" }
     }
 }

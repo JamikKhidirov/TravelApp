@@ -1,7 +1,9 @@
 package com.example.khlink.feature.calls
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -80,6 +82,7 @@ private val CallBackground = Brush.verticalGradient(
 fun CallScreen(
     onClose: () -> Unit,
     autoAnswer: Boolean = false,
+    onAnswered: () -> Unit = {},
     viewModel: CallViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -88,6 +91,26 @@ fun CallScreen(
     val eglBase = remember { EglBase.create() }
     DisposableEffect(eglBase) {
         onDispose { runCatching { eglBase.release() } }
+    }
+
+    // Окно звонка: экран не гаснет, входящий звонок показывается поверх блокировки
+    // и будит экран, а при уходе с экрана звонка флаги снимаются.
+    val activity = remember(context) { context.findActivity() }
+    DisposableEffect(activity, state.isIncoming) {
+        if (activity != null) {
+            CallWindowController.onCallScreenEntered(activity, state.isIncoming)
+        }
+        onDispose {
+            if (activity != null) {
+                CallWindowController.onCallScreenLeft(activity)
+            }
+        }
+    }
+    LaunchedEffect(activity, state.phase) {
+        if (state.phase == CallPhase.CONNECTING || state.phase == CallPhase.CONNECTED) {
+            activity?.let(CallWindowController::dismissKeyguard)
+            onAnswered()
+        }
     }
 
     val permissions = remember(state.isVideo) {
@@ -226,6 +249,15 @@ private fun hasCallPermissions(context: Context, permissions: Array<String>): Bo
     permissions.all { permission ->
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
     }
+
+private fun Context.findActivity(): Activity? {
+    var current: Context? = this
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return null
+}
 
 @Composable
 private fun IncomingCallContent(
