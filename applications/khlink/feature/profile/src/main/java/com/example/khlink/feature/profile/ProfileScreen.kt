@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.DarkMode
@@ -41,8 +42,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +61,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.khlink.core.designsystem.components.GradientButton
 import com.example.khlink.core.designsystem.components.GradientHeader
@@ -67,6 +75,8 @@ import com.example.khlink.core.designsystem.components.KhSegmentedControl
 import com.example.khlink.core.designsystem.components.KhSectionHeader
 import com.example.khlink.core.designsystem.theme.AppTheme
 import com.example.khlink.core.designsystem.theme.KhLinkGradients
+import com.example.khlink.core.common.CallNotificationIssue
+import com.example.khlink.core.common.CallNotificationPermissions
 
 @Composable
 fun ProfileScreen(
@@ -78,6 +88,21 @@ fun ProfileScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var callIssue by remember { mutableStateOf<CallNotificationIssue?>(null) }
+
+    // Перепроверяем системные разрешения на звонки при каждом возврате из настроек.
+    DisposableEffect(lifecycleOwner, context) {
+        fun refresh() {
+            callIssue = CallNotificationPermissions.firstIssue(context)
+        }
+        refresh()
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refresh()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(state.loggedOut) {
         if (state.loggedOut) onLoggedOut()
@@ -136,6 +161,30 @@ fun ProfileScreen(
                     subtitle = "Новые сообщения и звонки",
                     checked = state.settings.notificationsEnabled,
                     onCheckedChange = { viewModel.toggleNotifications() }
+                )
+                SettingsDivider()
+                SettingRow(
+                    icon = Icons.Default.Call,
+                    title = "Входящие звонки на весь экран",
+                    subtitle = callIssue?.let(CallNotificationPermissions::description)
+                        ?: "Звонок открывается поверх блокировки экрана",
+                    trailingText = if (callIssue == null) "Включено" else "Разрешить",
+                    onClick = {
+                        val issue = callIssue
+                        if (issue == null) {
+                            Toast.makeText(
+                                context,
+                                "Полноэкранные звонки уже включены",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        } else if (!CallNotificationPermissions.openSettings(context, issue)) {
+                            Toast.makeText(
+                                context,
+                                "Не удалось открыть настройки",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
                 )
                 SettingsDivider()
                 SettingSwitchRow(

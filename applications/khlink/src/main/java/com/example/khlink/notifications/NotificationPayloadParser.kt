@@ -18,6 +18,7 @@ internal sealed interface ParsedNotification {
         val chatId: String?,
         val initiatorId: String?,
         val userId: String? = null,
+        val callerName: String? = null,
         val video: Boolean
     ) : ParsedNotification
 
@@ -37,7 +38,7 @@ internal sealed interface ParsedNotification {
  *
  * Сервер в разных версиях/событиях присылает id пользователя под разными именами
  * (`sender_id`, `user_id`, `from`, `initiator_id`, `userId`, `initiatorId`, вложенный
- * `sender`/`from` объект), поэтому парсер поддерживает алиасы.
+ * `sender`/`initiator` объект), поэтому парсер поддерживает алиасы.
  */
 internal object NotificationPayloadParser {
 
@@ -150,10 +151,21 @@ internal object NotificationPayloadParser {
         val chatId = call?.firstString("chat_id", "chatId")
             ?: json.firstString("chat_id", "chatId")
             ?: fallbackChatId
-        val initiatorId = call?.firstString("initiator", "initiator_id", "initiatorId", "from")
-            ?: json.firstString("initiator", "initiator_id", "initiatorId", "from")
+        val initiatorId = call?.firstId("initiator", "initiator_id", "initiatorId", "from", "user_id", "userId")
+            ?: json.firstId("initiator", "initiator_id", "initiatorId", "from")
         val userId = call?.firstString("user_id", "userId")
             ?: json.firstString("user_id", "userId")
+        val initiatorObject = call?.optJSONObject("initiator")
+            ?: json.optJSONObject("initiator")
+            ?: call?.optJSONObject("from")
+            ?: json.optJSONObject("from")
+        val callerName = call?.firstString(
+            "caller_name", "callerName", "initiator_name", "initiatorName",
+            "peer_name", "peerName", "from_name", "sender_name"
+        ) ?: json.firstString(
+            "caller_name", "callerName", "initiator_name", "initiatorName",
+            "peer_name", "peerName", "from_name", "sender_name"
+        ) ?: initiatorObject?.firstString("name", "display_name", "displayName", "username")
         val callType = call?.firstString("type", "call_type", "media_type")
             ?: json.firstString("type", "call_type", "media_type")
         val video = callType.equals("video", ignoreCase = true) ||
@@ -164,6 +176,7 @@ internal object NotificationPayloadParser {
             chatId = chatId,
             initiatorId = initiatorId,
             userId = userId,
+            callerName = callerName,
             video = video
         )
     }
@@ -198,6 +211,13 @@ internal object NotificationPayloadParser {
         return null
     }
 
+    private fun JSONObject.firstId(vararg keys: String): String? {
+        for (key in keys) {
+            stringOrObjectId(key)?.let { return it }
+        }
+        return null
+    }
+
     private fun JSONObject.stringOrObjectId(key: String): String? {
         if (!has(key) || isNull(key)) return null
         return when (val raw = opt(key)) {
@@ -209,7 +229,9 @@ internal object NotificationPayloadParser {
 
     private fun JSONObject.stringOrNull(key: String): String? {
         if (!has(key) || isNull(key)) return null
-        val value = optString(key, "").trim()
+        val raw = opt(key)
+        if (raw !is String) return null
+        val value = raw.trim()
         return value.takeIf { it.isNotEmpty() && it != "null" }
     }
 }

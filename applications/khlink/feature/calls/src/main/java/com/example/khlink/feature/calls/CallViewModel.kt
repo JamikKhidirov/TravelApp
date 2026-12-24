@@ -359,17 +359,33 @@ class CallViewModel @Inject constructor(
         if (finishing) return
         finishing = true
         stopTimer()
+        connectJob?.cancel()
+        mediaClient.disconnect()
         val wasIncoming = _uiState.value.isIncoming
-        viewModelScope.launch {
-            if (endOnServer) {
-                // Отклонение входящего: сервер вернёт 403, это нормально.
-                runCatching { endCallUseCase(callId) }
-            }
-            connectJob?.cancel()
-            mediaClient.disconnect()
+
+        // Отклонение входящего: серверный end для получателя обычно возвращает 403,
+        // поэтому не держим экран и рингтон в ожидании ответа — закрываем сразу.
+        if (wasIncoming && emitClose) {
             _uiState.update {
                 it.copy(
-                    phase = if (wasIncoming && emitClose) CallPhase.ENDED else CallPhase.ENDED,
+                    phase = CallPhase.ENDED,
+                    participants = emptyList(),
+                    localVideoTrack = null
+                )
+            }
+            if (endOnServer) {
+                viewModelScope.launch { runCatching { endCallUseCase(callId) } }
+            }
+            _effects.tryEmit(CallEffect.Close)
+            return
+        }
+        viewModelScope.launch {
+            if (endOnServer) {
+                runCatching { endCallUseCase(callId) }
+            }
+            _uiState.update {
+                it.copy(
+                    phase = CallPhase.ENDED,
                     participants = emptyList(),
                     localVideoTrack = null
                 )

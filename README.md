@@ -250,7 +250,7 @@ http://192.168.31.15:8080/
 
 ## Полезные ссылки
 
-- [`docs/BACKEND_TODO.md`](docs/BACKEND_TODO.md) — доработки бэкенда khLink на ближайший ремонт (профиль пользователя, read receipts, реакции, presence, звонки, WS-контракт, проверка).
+- [`docs/BACKEND_TODO.md`](docs/BACKEND_TODO.md) — статус бэкенда khLink после починки: что исправлено и проверено вживую, что осталось (ошибки API, приватность поиска, Swagger/OpenAPI, push, WS-контракт) и чек-лист проверки.
 - [`docs/screenshots/README.md`](docs/screenshots/README.md) — как добавить скриншоты/демо-ролики.
 - [`applications/khlink`](applications/khlink) — исходники khLink.
 - [`gradle/libs.versions.toml`](gradle/libs.versions.toml) — версии зависимостей.

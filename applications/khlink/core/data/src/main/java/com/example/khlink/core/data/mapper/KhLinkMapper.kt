@@ -96,6 +96,7 @@ class KhLinkMapper @Inject constructor(
             avatarUrl = absoluteUrl(dto.avatarUrl),
             email = dto.email,
             phone = dto.phone,
+            bio = dto.bio,
             status = dto.status,
             // `status` в PublicUser — статус аккаунта (active/banned), а не онлайн.
             // Присутствие приходит из presence-событий/GET /user/presence и кэшируется в directory.
@@ -180,7 +181,9 @@ class KhLinkMapper @Inject constructor(
         val dto = runCatching { gson.fromJson(obj, ChatDto::class.java) }.getOrNull() ?: return null
         val id = dto.id ?: obj.stringAny("chat_id") ?: return null
 
-        val participantIds = parseChatParticipantIds(dto.participants ?: obj.get("participants"))
+        val memberIds = parseChatMembers(obj.get("members"))
+        val participantIds = (parseChatParticipantIds(dto.participants ?: obj.get("participants")) + memberIds)
+            .distinct()
         directory.putChatParticipants(id, participantIds)
         val participants = participantIds.mapNotNull { directory.resolve(it) }
 
@@ -208,6 +211,23 @@ class KhLinkMapper @Inject constructor(
     fun chats(element: JsonElement?, currentUserId: String?): List<Chat> =
         element.extractList("chats", "items", "results")
             .mapNotNull { chat(it, currentUserId) }
+
+    /**
+     * `PublicChat.members` — подробные участники `{user_id, username, display_name, role, joined_at}`.
+     * Кладём их в справочник, чтобы имена были доступны без запроса `GET /users/{id}`.
+     */
+    private fun parseChatMembers(element: JsonElement?): List<String> {
+        val array = element.normalized()?.asArrayOrNull() ?: return emptyList()
+        return array.mapNotNull { item ->
+            val obj = item.asObjectOrNull() ?: return@mapNotNull null
+            val memberId = obj.stringAny("user_id", "id", "uuid")
+            val dto = runCatching { gson.fromJson(obj, UserDto::class.java) }.getOrNull()
+            if (dto != null) {
+                user(dto, fallbackId = memberId)
+            }
+            memberId ?: dto?.id
+        }.filter { it.isNotBlank() }.distinct()
+    }
 
     private fun parseChatParticipantIds(element: JsonElement?): List<String> {
         val normalized = element.normalized() ?: return emptyList()

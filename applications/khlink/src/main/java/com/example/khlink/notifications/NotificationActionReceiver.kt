@@ -54,6 +54,9 @@ class NotificationActionReceiver : BroadcastReceiver() {
                         val callId = intent.getStringExtra(NotificationActions.EXTRA_CALL_ID)
                         cancelNotification(manager, tag, id)
                         if (!callId.isNullOrBlank()) {
+                            // cancelCall запоминает отклонённый звонок, чтобы повторный
+                            // call.started (например, после переподключения WS) не звонил снова.
+                            runCatching { entryPoint.notificationCenter().cancelCall(callId) }
                             // Серверный end разрешён только инициатору; для отклонения
                             // входящего ошибка 403 ожидаема и игнорируется.
                             runCatching { entryPoint.endCallUseCase()(callId) }

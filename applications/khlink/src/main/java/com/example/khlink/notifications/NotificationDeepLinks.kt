@@ -12,7 +12,9 @@ object NotificationDeepLinks {
         chatId: String,
         title: String?
     ): Intent = Intent(context, MainActivity::class.java).apply {
-        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+            Intent.FLAG_ACTIVITY_SINGLE_TOP or
+            Intent.FLAG_ACTIVITY_CLEAR_TOP
         putExtra(NotificationActions.EXTRA_TARGET, NotificationActions.TARGET_CHAT)
         putExtra(NotificationActions.EXTRA_CHAT_ID, chatId)
         putExtra(NotificationActions.EXTRA_TITLE, title)
@@ -26,7 +28,9 @@ object NotificationDeepLinks {
         incoming: Boolean,
         autoAnswer: Boolean
     ): Intent = Intent(context, MainActivity::class.java).apply {
-        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+            Intent.FLAG_ACTIVITY_SINGLE_TOP or
+            Intent.FLAG_ACTIVITY_CLEAR_TOP
         putExtra(NotificationActions.EXTRA_TARGET, NotificationActions.TARGET_CALL)
         putExtra(NotificationActions.EXTRA_CALL_ID, callId)
         putExtra(NotificationActions.EXTRA_CHAT_ID, chatId)
