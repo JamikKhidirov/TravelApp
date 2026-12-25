@@ -9,7 +9,7 @@ Workflow: `.github/workflows/gotravel.yml`
 3. Выполняется `./gradlew :applications:TravelApp:assembleRelease` с параметрами:
    - `-PversionCode=<номер запуска>`
    - `-PversionName=1.0.<номер запуска>`
-   - `-Pgotravel.baseUrl=<URL бэкенда>` (по умолчанию `http://10.0.2.2:8080/`, для ручного запуска можно указать свой).
+   - `-Pgotravel.baseUrl=<URL бэкенда>` — по умолчанию берётся `vars.GOTRAVEL_BASE_URL`, а если переменная не задана — `http://192.168.31.15:8080/` (IP компьютера с Docker-сервером в текущей Wi-Fi сети; emulator и телефон в той же сети достучатся до него). Для ручного запуска можно указать свой адрес.
 4. Готовый APK переименовывается в `GoTravel_TravelApp_v<версия>.apk` и проверяется на лимит Telegram: файл должен быть меньше 50 МБ (`52 428 800` байт). Если лимит превышен — шаг падает с понятной ошибкой, а не молча теряет APK.
 5. APK загружается как artifact GitHub (хранится 14 дней).
 6. APK отправляется в Telegram-чат через Bot API `sendDocument` с подписью: версия, ветка, размер, автор, коммит, URL бэкенда и ссылка на запуск.
@@ -36,7 +36,8 @@ Workflow: `.github/workflows/gotravel.yml`
 
 **Actions → GoTravel CI/CD - Build & Telegram → Run workflow**:
 
-- `base_url` — адрес GoTravel API, который будет зашит в APK (например, `http://10.0.2.2:8080/` для эмулятора или `http://192.168.1.50:8080/` для устройства в локальной сети).
+- `base_url` — адрес GoTravel API, который будет зашит в APK (по умолчанию `http://192.168.31.15:8080/` — компьютер с Docker-сервером в локальной сети; `http://10.0.2.2:8080/` — только для эмулятора).
+- Чтобы не менять адрес в файлах при смене IP компьютера, создайте в GitHub **Settings → Secrets and variables → Actions → Variables** переменную `GOTRAVEL_BASE_URL` (например `http://192.168.31.15:8080/`) — workflow берёт её автоматически.
 - `send_to_telegram` — можно выключить, чтобы просто собрать APK и забрать его из artifact.
 
 ## Проверка размера локально

@@ -9,7 +9,7 @@ on:
       base_url:
         description: 'GoTravel backend base URL baked into the APK'
         required: false
-        default: 'http://10.0.2.2:8080/'
+        default: 'http://192.168.31.15:8080/'
       send_to_telegram:
         description: 'Send the built APK to Telegram'
         type: boolean
@@ -31,7 +31,7 @@ jobs:
     name: Build GoTravel Release APK & send to Telegram
     runs-on: ubuntu-latest
     env:
-      BASE_URL: ${{ github.event.inputs.base_url || 'http://10.0.2.2:8080/' }}
+      BASE_URL: ${{ github.event.inputs.base_url || vars.GOTRAVEL_BASE_URL || 'http://192.168.31.15:8080/' }}
       SEND_TO_TELEGRAM: ${{ github.event.inputs.send_to_telegram || 'true' }}
 
     steps:

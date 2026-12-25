@@ -9,9 +9,9 @@ import com.example.network.BuildConfig
  * модуля core:network и gradle.properties), поэтому адрес можно поменять
  * без правки кода:
  *
- *  - Android Emulator     -> http://10.0.2.2:8080/   (10.0.2.2 = "localhost" компьютера)
- *  - Реальный телефон     -> http://<IP-компьютера>:8080/  (например http://192.168.31.15:8080/)
- *  - Genymotion           -> http://10.0.3.2:8080/
+ *  - Реальный телефон и Android Emulator в одной сети -> http://192.168.31.15:8080/
+ *  - Android Emulator (через localhost ПК)            -> http://10.0.2.2:8080/
+ *  - Genymotion                                       -> http://10.0.3.2:8080/
  *
  *  ВАЖНО: Retrofit требует, чтобы baseUrl заканчивался на "/".
  *  Все эндпоинты в [com.example.network.gotravel.service.GotravelAuthApi]
@@ -20,7 +20,7 @@ import com.example.network.BuildConfig
  */
 object GotravelConfig {
 
-    private const val FALLBACK_BASE_URL = "http://10.0.2.2:8080/"
+    private const val FALLBACK_BASE_URL = "http://192.168.31.15:8080/"
 
     /** Итоговый адрес сервера, всегда с завершающим слешем. */
     val baseUrl: String = normalizeBaseUrl(BuildConfig.GOTRAVEL_BASE_URL)
