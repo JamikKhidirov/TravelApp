@@ -29,12 +29,11 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 
 /*
- * Shimmer-скелетоны: пока данные летят с сервера, пользователь видит
- * мягко переливающиеся карточки вместо пустого экрана.
- * Это дешевле и красивее, чем одинокий CircularProgressIndicator.
+ * Shimmer-скелетоны: мягкие серые карточки-заглушки, пока грузятся данные.
+ * В светлой теме подсветка почти белая, в тёмной — чуть светлее подложки.
  */
 
-fun Modifier.shimmer(shape: Shape = RoundedCornerShape(16.dp)): Modifier = composed {
+fun Modifier.shimmer(shape: Shape = RoundedCornerShape(12.dp)): Modifier = composed {
     val transition = rememberInfiniteTransition(label = "shimmer")
     val progress by transition.animateFloat(
         initialValue = -600f,
@@ -47,16 +46,16 @@ fun Modifier.shimmer(shape: Shape = RoundedCornerShape(16.dp)): Modifier = compo
     )
 
     val base = MaterialTheme.colorScheme.surfaceVariant
-    val highlight = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f)
+    val highlight = MaterialTheme.colorScheme.surfaceContainerHighest
 
     this
         .clip(shape)
         .background(
             Brush.linearGradient(
                 colors = listOf(
-                    base.copy(alpha = 0.35f),
+                    base.copy(alpha = 0.65f),
                     highlight,
-                    base.copy(alpha = 0.35f)
+                    base.copy(alpha = 0.65f)
                 ),
                 start = Offset(progress - 500f, 0f),
                 end = Offset(progress, 500f)
@@ -72,50 +71,50 @@ fun ShimmerBlock(
     Box(modifier = modifier.clip(shape).shimmer(shape))
 }
 
-/** Скелетон карточки каталога: картинка + две строки + цена. */
+/** Скелетон карточки в списке: картинка слева + строки текста справа. */
 @Composable
 fun ShimmerCard(modifier: Modifier = Modifier, imageSize: Int = 84) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f))
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surface)
             .padding(12.dp)
     ) {
         Box(
             modifier = Modifier
                 .size(imageSize.dp)
-                .shimmer(RoundedCornerShape(16.dp))
+                .shimmer(RoundedCornerShape(14.dp))
         )
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(start = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(start = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(0.85f)
                     .height(16.dp)
-                    .shimmer()
+                    .shimmer(RoundedCornerShape(6.dp))
             )
             Box(
                 modifier = Modifier
                     .fillMaxWidth(0.55f)
                     .height(12.dp)
-                    .shimmer()
+                    .shimmer(RoundedCornerShape(6.dp))
             )
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.35f)
+                    .fillMaxWidth(0.38f)
                     .height(16.dp)
-                    .shimmer()
+                    .shimmer(RoundedCornerShape(6.dp))
             )
         }
     }
 }
 
-/** Полный скелетон списка — используется на всех экранах каталога. */
+/** Скелетон списка: несколько карточек-заглушек. */
 @Composable
 fun GotravelListSkeleton(
     modifier: Modifier = Modifier,
@@ -133,14 +132,14 @@ fun GotravelListSkeleton(
     }
 }
 
-/** Скелетон «героя» на главном экране. */
+/** Скелетон небольшого баннера/карточки. */
 @Composable
 fun GotravelHeroSkeleton(modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f))
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surface)
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -148,19 +147,19 @@ fun GotravelHeroSkeleton(modifier: Modifier = Modifier) {
             modifier = Modifier
                 .fillMaxWidth(0.5f)
                 .height(20.dp)
-                .shimmer()
+                .shimmer(RoundedCornerShape(6.dp))
         )
         Box(
             modifier = Modifier
                 .fillMaxWidth(0.9f)
                 .height(12.dp)
-                .shimmer()
+                .shimmer(RoundedCornerShape(6.dp))
         )
         Box(
             modifier = Modifier
                 .fillMaxWidth(0.7f)
                 .height(12.dp)
-                .shimmer()
+                .shimmer(RoundedCornerShape(6.dp))
         )
     }
 }

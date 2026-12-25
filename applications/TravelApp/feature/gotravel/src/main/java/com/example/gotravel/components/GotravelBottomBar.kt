@@ -2,10 +2,8 @@ package com.example.gotravel.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +14,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Flight
@@ -24,33 +21,33 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Luggage
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.outlined.Flight
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Luggage
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.ShoppingCart
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.gotravel.GotravelRoute
+import com.example.gotravel.common.pressScaleClickable
 
 /**
- * Нижняя навигация мини-приложения — «плавающая» капсула, как в современных
- * travel-приложениях. Выбранная вкладка подсвечивается градиентной пилюлей,
- * а иконка плавно увеличивается.
+ * Нижняя навигация мини-приложения: белая панель с тонким разделителем,
+ * активный раздел подсвечивается синим и пружинящей пилюлей под иконкой.
  *
- * Пять вкладок: главная, туры, билеты, корзина, профиль.
- * Направления открываются с главной, а также доступны по поиску.
+ * Разделы: Главная, Туры, Билеты, Корзина, Профиль.
  */
 @Composable
 fun GotravelBottomBar(
@@ -58,30 +55,49 @@ fun GotravelBottomBar(
     onSelect: (GotravelRoute) -> Unit
 ) {
     val items = listOf(
-        BottomItem(GotravelRoute.Home, "Главная", Icons.Default.Home),
-        BottomItem(GotravelRoute.Tours(), "Туры", Icons.Default.Luggage),
-        BottomItem(GotravelRoute.Tickets, "Билеты", Icons.Default.Flight),
-        BottomItem(GotravelRoute.Cart, "Корзина", Icons.Default.ShoppingCart),
-        BottomItem(GotravelRoute.Security, "Профиль", Icons.Default.Person)
+        BottomItem(
+            route = GotravelRoute.Home,
+            label = "Главная",
+            icon = Icons.Outlined.Home,
+            selectedIcon = Icons.Filled.Home
+        ),
+        BottomItem(
+            route = GotravelRoute.Tours(),
+            label = "Туры",
+            icon = Icons.Outlined.Luggage,
+            selectedIcon = Icons.Filled.Luggage
+        ),
+        BottomItem(
+            route = GotravelRoute.Tickets,
+            label = "Билеты",
+            icon = Icons.Outlined.Flight,
+            selectedIcon = Icons.Filled.Flight
+        ),
+        BottomItem(
+            route = GotravelRoute.Cart,
+            label = "Корзина",
+            icon = Icons.Outlined.ShoppingCart,
+            selectedIcon = Icons.Filled.ShoppingCart
+        ),
+        BottomItem(
+            route = GotravelRoute.Security,
+            label = "Профиль",
+            icon = Icons.Outlined.Person,
+            selectedIcon = Icons.Filled.Person
+        )
     )
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp, top = 6.dp)
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 0.dp
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(26.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 8.dp,
-            shadowElevation = 14.dp
-        ) {
+        Column(modifier = Modifier.navigationBarsPadding()) {
+            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                    .height(62.dp)
+                    .padding(horizontal = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -89,7 +105,8 @@ fun GotravelBottomBar(
                     BottomBarButton(
                         item = item,
                         selected = isSelected(currentRoute, item.route),
-                        onClick = { onSelect(item.route) }
+                        onClick = { onSelect(item.route) },
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
@@ -101,79 +118,65 @@ fun GotravelBottomBar(
 private fun BottomBarButton(
     item: BottomItem,
     selected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val iconScale by animateFloatAsState(
-        targetValue = if (selected) 1.08f else 1f,
-        label = "bottomIconScale"
-    )
-    val labelColor by animateColorAsState(
+    val contentColor by animateColorAsState(
         targetValue = if (selected) {
             MaterialTheme.colorScheme.primary
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant
         },
-        label = "bottomLabelColor"
+        label = "bottomItemColor"
     )
-    val pillHeight by animateDpAsState(
-        targetValue = if (selected) 38.dp else 30.dp,
-        label = "bottomPillHeight"
+    val pillColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surface.copy(alpha = 0f)
+        },
+        label = "bottomItemPill"
     )
-
-    val interaction = remember { MutableInteractionSource() }
+    val pillWidth by animateDpAsState(
+        targetValue = if (selected) 52.dp else 42.dp,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
+        label = "bottomItemPillWidth"
+    )
 
     Column(
-        modifier = Modifier
-            .width(62.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick
+        modifier = modifier
+            .height(56.dp)
+            .pressScaleClickable(
+                onClick = onClick,
+                pressedScale = 0.92f,
+                shape = RoundedCornerShape(16.dp)
             ),
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
         Box(
             modifier = Modifier
-                .height(pillHeight)
-                .width(if (selected) 52.dp else 40.dp)
-                .clip(CircleShape)
-                .background(
-                    if (selected) {
-                        Brush.linearGradient(
-                            listOf(
-                                MaterialTheme.colorScheme.primary,
-                                MaterialTheme.colorScheme.tertiary
-                            )
-                        )
-                    } else {
-                        Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
-                    }
-                ),
+                .width(pillWidth)
+                .height(28.dp)
+                .background(pillColor, RoundedCornerShape(50)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = item.icon,
+                imageVector = if (selected) item.selectedIcon else item.icon,
                 contentDescription = item.label,
-                tint = if (selected) {
-                    MaterialTheme.colorScheme.onPrimary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier
-                    .size(21.dp)
-                    .scale(iconScale)
+                tint = contentColor,
+                modifier = Modifier.size(21.dp)
             )
         }
-
         Text(
             text = item.label,
-            color = labelColor,
-            fontSize = 10.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = contentColor,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 2.dp)
+            modifier = Modifier.padding(top = 3.dp)
         )
     }
 }
@@ -191,5 +194,6 @@ private fun isSelected(current: GotravelRoute?, route: GotravelRoute): Boolean =
 private data class BottomItem(
     val route: GotravelRoute,
     val label: String,
-    val icon: ImageVector
+    val icon: ImageVector,
+    val selectedIcon: ImageVector
 )

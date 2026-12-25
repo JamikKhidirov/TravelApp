@@ -41,6 +41,8 @@ android {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
+    // Собственный splash-экран GoTravel (Theme.Gotravel.Splash).
+    implementation("androidx.core:core-splashscreen:1.2.0")
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.activity.compose)

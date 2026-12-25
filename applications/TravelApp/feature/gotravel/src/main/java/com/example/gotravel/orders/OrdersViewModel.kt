@@ -42,6 +42,13 @@ class OrdersViewModel @Inject constructor(
 
     fun refresh() = loadPage(page = 1, reset = true)
 
+    /** Подхватывает изменение авторизации при возврате на экран. */
+    fun syncAuth() {
+        if (repository.isAuthorized != _uiState.value.isAuthorized) {
+            loadPage(page = 1, reset = true)
+        }
+    }
+
     fun retry() = loadPage(page = 1, reset = true)
 
     fun consumeMessage() = _uiState.update { it.copy(message = null) }

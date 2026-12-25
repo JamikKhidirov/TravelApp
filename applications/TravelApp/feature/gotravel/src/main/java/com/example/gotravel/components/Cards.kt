@@ -1,53 +1,66 @@
 package com.example.gotravel.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Luggage
-import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Luggage
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImagePainter
-import coil.compose.SubcomposeAsyncImage
-import coil.compose.SubcomposeAsyncImageContent
-import com.example.gotravel.common.ShimmerBlock
+import com.example.gotravel.common.GotravelAccents
+import com.example.gotravel.common.GotravelOutlineButton
+import com.example.gotravel.common.GotravelTag
+import com.example.gotravel.common.IconTile
 import com.example.gotravel.common.asDate
 import com.example.gotravel.common.asDateTime
 import com.example.gotravel.common.asMoney
+import com.example.gotravel.common.asShortDate
+import com.example.gotravel.common.daysRu
+import com.example.gotravel.common.rememberPressScale
 import com.example.gotravel.common.orderStatusRu
 import com.example.gotravel.common.ticketTypeRu
+import com.example.gotravel.common.travelClassRu
 import com.example.network.gotravel.dto.DestinationDto
 import com.example.network.gotravel.dto.OrderDto
 import com.example.network.gotravel.dto.TicketDto
 import com.example.network.gotravel.dto.TourDto
+import java.util.Locale
 
 /*
- * Переиспользуемые карточки каталога.
- * Один и тот же вид используется на нескольких экранах,
- * поэтому вынесены отдельно от Screen-файлов.
+ * Переиспользуемые карточки каталога GoTravel: направления, туры,
+ * билеты и заказы. Белая поверхность, тонкая обводка, крупные цены.
  */
 
 @Composable
@@ -56,47 +69,33 @@ fun DestinationCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Card(
+    val interaction = remember { MutableInteractionSource() }
+    val scale = rememberPressScale(interaction)
+    Surface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
+        interactionSource = interaction,
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-        )
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SubcomposeAsyncImage(
+            FeedImage(
                 model = destination.imageUrl,
                 contentDescription = destination.name,
-                contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(76.dp)
-                    .clip(RoundedCornerShape(16.dp))
-            ) {
-                when (painter.state) {
-                    is AsyncImagePainter.State.Loading -> ShimmerBlock(
-                        modifier = Modifier.fillMaxSize()
-                    )
-
-                    is AsyncImagePainter.State.Error -> Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Public,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    else -> SubcomposeAsyncImageContent()
-                }
-            }
+                    .size(84.dp)
+                    .clip(RoundedCornerShape(14.dp)),
+                fallbackIcon = Icons.Outlined.Public
+            )
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -105,41 +104,57 @@ fun DestinationCard(
                 Text(
                     text = destination.name ?: "Без названия",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = listOfNotNull(destination.country, destination.city)
                         .distinct()
-                        .joinToString(" · "),
+                        .joinToString(" · ")
+                        .ifBlank { "Направление" },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.padding(top = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     destination.rating?.let { rating ->
                         Icon(
-                            imageVector = Icons.Default.Star,
+                            imageVector = Icons.Filled.Star,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = GotravelAccents.Star,
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = " $rating",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = String.format(Locale.US, "%.1f", rating),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(start = 3.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    if (destination.priceFrom != null) {
+                        Text(
+                            text = "от ${destination.priceFrom.asMoney(destination.currency)}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
-                Text(
-                    text = "от ${destination.priceFrom.asMoney(destination.currency)}",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
-                )
             }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.outline,
+                modifier = Modifier
+                    .padding(start = 6.dp, end = 4.dp)
+                    .size(16.dp)
+            )
         }
     }
 }
@@ -150,47 +165,35 @@ fun TourCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Card(
+    val interaction = remember { MutableInteractionSource() }
+    val scale = rememberPressScale(interaction)
+    Surface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
+        interactionSource = interaction,
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-        )
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SubcomposeAsyncImage(
+            FeedImage(
                 model = tour.imageUrl,
                 contentDescription = tour.title,
-                contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(84.dp)
-                    .clip(RoundedCornerShape(16.dp))
-            ) {
-                when (painter.state) {
-                    is AsyncImagePainter.State.Loading -> ShimmerBlock(
-                        modifier = Modifier.fillMaxSize()
-                    )
-
-                    is AsyncImagePainter.State.Error -> Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Luggage,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    else -> SubcomposeAsyncImageContent()
-                }
-            }
+                    .size(104.dp)
+                    .clip(RoundedCornerShape(14.dp)),
+                fallbackIcon = Icons.Outlined.Luggage,
+                fallbackTint = GotravelAccents.Violet,
+                fallbackBackground = GotravelAccents.VioletSoft
+            )
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -199,25 +202,55 @@ fun TourCard(
                 Text(
                     text = tour.title ?: "Тур",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = buildString {
-                        append("${tour.durationDays ?: 0} дн.")
-                        tour.startDate?.let { append(" · ${it.asDate()}") }
+                        append(daysRu(tour.durationDays))
+                        tour.startDate?.let { append(" · ${it.asShortDate()}") }
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 3.dp)
                 )
-                Text(
-                    text = tour.price.asMoney(tour.currency),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier.padding(top = 2.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = tour.price.asMoney(tour.currency),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (tour.available == false) {
+                        GotravelTag(
+                            text = "Мест нет",
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -228,52 +261,136 @@ fun TicketCard(
     ticket: TicketDto,
     modifier: Modifier = Modifier
 ) {
-    Card(
+    val accent = ticketAccent(ticket.type)
+    Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-        )
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconTile(
+                    icon = accent.icon,
+                    tint = accent.tint,
+                    background = accent.soft,
+                    size = 42.dp,
+                    iconSize = 21.dp,
+                    shape = RoundedCornerShape(13.dp)
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 10.dp)
+                ) {
+                    Text(
+                        text = ticket.type.ticketTypeRu(),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = listOfNotNull(
+                            ticket.carrier?.takeIf { it.isNotBlank() },
+                            ticket.number?.takeIf { it.isNotBlank() }
+                        ).joinToString(" · ").ifBlank {
+                            ticket.provider.orEmpty().ifBlank { "Рейс" }
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = ticket.price.asMoney(ticket.currency),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    ticket.availableSeats?.let { seats ->
+                        Text(
+                            text = "$seats мест",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = GotravelAccents.Green,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
+                }
+            }
+
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = ticket.type.ticketTypeRu(),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = ticket.price.asMoney(ticket.currency),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = ticket.originCity ?: "—",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = ticket.departureAt.asDateTime(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 10.dp)
+                        .size(30.dp)
+                        .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = ticket.destinationCity ?: "—",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = ticket.arrivalAt.asDateTime(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
             }
-            Text(
-                text = "${ticket.originCity ?: "?"} → ${ticket.destinationCity ?: "?"}",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 6.dp)
-            )
-            Text(
-                text = "${ticket.departureAt.asDateTime()} — ${ticket.arrivalAt.asDateTime()}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = listOfNotNull(
-                    ticket.carrier?.takeIf { it.isNotBlank() },
-                    ticket.number?.takeIf { it.isNotBlank() },
-                    ticket.travelClass?.takeIf { it.isNotBlank() },
-                    ticket.availableSeats?.let { "мест: $it" }
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 2.dp)
-            )
+
+            val classRu = ticket.travelClass.travelClassRu()
+            if (classRu != null) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    GotravelTag(
+                        text = classRu,
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    ticket.destinationCountry?.let { country ->
+                        GotravelTag(
+                            text = country,
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -282,60 +399,105 @@ fun TicketCard(
 fun OrderCard(
     order: OrderDto,
     onCancel: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isCancelling: Boolean = false
 ) {
-    Card(
+    val statusAccent = orderStatusAccent(order.status)
+    Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-        )
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Заказ #${order.id?.take(8) ?: "—"}",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Заказ #${order.id?.take(8)?.uppercase(Locale.US) ?: "—"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = order.totalPrice.asMoney(order.currency),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+                GotravelTag(
                     text = order.status.orderStatusRu(),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary
+                    containerColor = statusAccent.container,
+                    contentColor = statusAccent.content
                 )
             }
-            Text(
-                text = "${order.totalPrice.asMoney(order.currency)} · " +
-                    "${order.adults ?: 0} взр." +
-                    (order.children?.takeIf { it > 0 }?.let { " + $it реб." } ?: ""),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(top = 4.dp)
+
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 12.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
             )
-            Text(
-                text = "Дата поездки: ${order.travelDate.asDate()} · ночей: ${order.nights ?: 0}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+
+            OrderInfoRow(
+                icon = Icons.Outlined.CalendarMonth,
+                text = buildString {
+                    append("Поездка: ${order.travelDate.asDate()}")
+                    append(" · ${order.nights ?: 0} ноч.")
+                    val adults = order.adults ?: 0
+                    val children = order.children ?: 0
+                    append(" · $adults взр.")
+                    if (children > 0) append(" + $children реб.")
+                }
             )
-            Text(
-                text = "Пассажир: ${order.passengerName ?: "—"}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            OrderInfoRow(
+                icon = Icons.Outlined.Person,
+                text = "Пассажир: ${order.passengerName?.takeIf { it.isNotBlank() } ?: "—"}",
+                modifier = Modifier.padding(top = 6.dp)
             )
 
             if (order.status == "pending") {
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    TextButton(onClick = onCancel) {
-                        Text(text = "Отменить", fontSize = 15.sp)
-                    }
+                    GotravelOutlineButton(
+                        text = if (isCancelling) "Отменяем…" else "Отменить заказ",
+                        onClick = onCancel,
+                        enabled = !isCancelling,
+                        loading = isCancelling,
+                        contentColor = MaterialTheme.colorScheme.error,
+                        borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.4f)
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun OrderInfoRow(
+    icon: ImageVector,
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 8.dp)
+        )
     }
 }

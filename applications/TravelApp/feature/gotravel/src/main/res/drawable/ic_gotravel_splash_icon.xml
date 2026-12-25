@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Иконка splash-экрана GoTravel: синий холст, белый круг и синий самолёт. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="240dp"
+    android:height="240dp"
+    android:viewportWidth="240"
+    android:viewportHeight="240">
+
+    <path
+        android:fillColor="#005BFF"
+        android:pathData="M0,0h240v240h-240z" />
+
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M120,50a70,70 0 1,1 0,140a70,70 0 1,1 0,-140z" />
+
+    <group
+        android:translateX="84"
+        android:translateY="84"
+        android:scaleX="3"
+        android:scaleY="3">
+        <path
+            android:fillColor="#005BFF"
+            android:pathData="M21,3L3,10.53v0.98l6.84,2.65L12.5,21h0.98L21,3z" />
+    </group>
+</vector>

@@ -93,6 +93,13 @@ class SecurityViewModel @Inject constructor(
 
     fun refresh() = load()
 
+    /** Подхватывает изменение авторизации при возврате на экран. */
+    fun syncAuth() {
+        if (repository.isAuthorized != _uiState.value.isAuthorized) {
+            load()
+        }
+    }
+
     fun consumeMessage() = _uiState.update { it.copy(message = null) }
 
     private fun load() {

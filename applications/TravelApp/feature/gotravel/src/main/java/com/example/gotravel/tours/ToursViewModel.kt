@@ -38,12 +38,21 @@ class ToursViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(ToursUiState())
     val uiState = _uiState.asStateFlow()
 
-    private var started = false
+    private var startedKey: Pair<String?, String?>? = null
+    private var requestSerial = 0
 
     fun start(destinationId: String?, city: String?) {
-        if (started) return
-        started = true
-        _uiState.update { it.copy(destinationId = destinationId, city = city) }
+        val key = destinationId to city
+        if (startedKey == key) return
+        val isFirstStart = startedKey == null
+        startedKey = key
+        _uiState.update {
+            it.copy(
+                destinationId = destinationId,
+                city = city,
+                query = if (isFirstStart) it.query else ""
+            )
+        }
         loadPage(page = 1, reset = true)
     }
 
@@ -60,6 +69,7 @@ class ToursViewModel @Inject constructor(
     }
 
     private fun loadPage(page: Int, reset: Boolean) {
+        val serial = ++requestSerial
         _uiState.update {
             it.copy(
                 paging = it.paging.copy(
@@ -72,13 +82,13 @@ class ToursViewModel @Inject constructor(
 
         viewModelScope.launch {
             val state = _uiState.value
-            when (
-                val result = repository.getTours(
-                    page = page,
-                    destinationId = state.destinationId,
-                    query = state.query
-                )
-            ) {
+            val result = repository.getTours(
+                page = page,
+                destinationId = state.destinationId,
+                query = state.query
+            )
+            if (serial != requestSerial) return@launch
+            when (result) {
                 is GotravelResult.Success -> {
                     val pageData = result.data
                     _uiState.update { current ->

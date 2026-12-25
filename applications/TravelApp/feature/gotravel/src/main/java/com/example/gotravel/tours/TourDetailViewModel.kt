@@ -60,6 +60,13 @@ class TourDetailViewModel @Inject constructor(
 
     fun consumeMessage() = _uiState.update { it.copy(message = null, requireLogin = false) }
 
+    /** После возврата со входа прячем подсказку «войдите в аккаунт». */
+    fun syncAuth() {
+        if (repository.isAuthorized && _uiState.value.requireLogin) {
+            _uiState.update { it.copy(requireLogin = false) }
+        }
+    }
+
     fun addToCart() {
         val id = tourId ?: return
         val price = _uiState.value.tour?.price ?: return

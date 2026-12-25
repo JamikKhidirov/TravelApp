@@ -1,54 +1,64 @@
 package com.example.gotravel.cart
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Luggage
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.gotravel.common.EmptyState
 import com.example.gotravel.common.ErrorState
+import com.example.gotravel.common.GotravelAccents
 import com.example.gotravel.common.GotravelListSkeleton
+import com.example.gotravel.common.GotravelPrimaryButton
+import com.example.gotravel.common.GotravelTextField
 import com.example.gotravel.common.GotravelTopBar
 import com.example.gotravel.common.LoginRequiredState
+import com.example.gotravel.common.asDate
 import com.example.gotravel.common.asMoney
-import com.example.uikit.uicomponents.buttons.MainButton
+import com.example.gotravel.common.daysRu
+import com.example.gotravel.components.FeedImage
 
 /**
- * Корзина + форма оформления заказа.
- *
- * Всё оформление живёт на одном экране: список позиций сверху,
- * форма пассажира снизу, одна кнопка «Оформить заказ».
+ * Корзина и оформление заказа на одном экране:
+ * позиции, итог, данные пассажира и кнопка «Оформить заказ».
  */
 @Composable
 fun CartScreen(
@@ -58,6 +68,7 @@ fun CartScreen(
     viewModel: CartViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.syncAuth() }
 
     // Заказ создан — уводим на список заказов.
     LaunchedEffect(uiState.createdOrder) {
@@ -68,173 +79,166 @@ fun CartScreen(
     }
 
     Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+        modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = { GotravelTopBar(title = "Корзина", onBack = onBack) }
     ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            when {
+                !uiState.isAuthorized -> LoginRequiredState(onLoginClick = onLoginClick)
 
-        when {
-            !uiState.isAuthorized -> LoginRequiredState(onLoginClick = onLoginClick)
+                uiState.isLoading -> GotravelListSkeleton(rows = 3)
 
-            uiState.isLoading -> GotravelListSkeleton(rows = 3)
+                uiState.error != null && uiState.lines.isEmpty() -> ErrorState(
+                    message = uiState.error!!,
+                    onRetry = viewModel::refresh
+                )
 
-            uiState.error != null && uiState.lines.isEmpty() -> ErrorState(
-                message = uiState.error!!,
-                onRetry = viewModel::refresh
-            )
+                uiState.isEmpty -> EmptyState(
+                    title = "Корзина пуста",
+                    subtitle = "Добавьте тур на экране деталей — он появится здесь"
+                )
 
-            uiState.isEmpty -> EmptyState(
-                title = "Корзина пуста",
-                subtitle = "Добавьте тур на экране деталей — он появится здесь"
-            )
-
-            else -> LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(uiState.lines) { line ->
-                    CartLineCard(
-                        line = line,
-                        onPlus = {
-                            viewModel.changeQuantity(
-                                itemId = line.item.id.orEmpty(),
-                                currentQuantity = line.item.quantity ?: 1,
-                                delta = 1
-                            )
-                        },
-                        onMinus = {
-                            viewModel.changeQuantity(
-                                itemId = line.item.id.orEmpty(),
-                                currentQuantity = line.item.quantity ?: 1,
-                                delta = -1
-                            )
-                        },
-                        onRemove = { viewModel.remove(line.item.id.orEmpty()) }
-                    )
-                }
-
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Итого",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = uiState.totalPrice.asMoney(uiState.currency),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.primary
+                else -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(
+                        items = uiState.lines,
+                        key = { it.item.id ?: it.hashCode().toString() }
+                    ) { line ->
+                        CartLineCard(
+                            line = line,
+                            onPlus = {
+                                viewModel.changeQuantity(
+                                    itemId = line.item.id.orEmpty(),
+                                    currentQuantity = line.item.quantity ?: 1,
+                                    delta = 1
+                                )
+                            },
+                            onMinus = {
+                                viewModel.changeQuantity(
+                                    itemId = line.item.id.orEmpty(),
+                                    currentQuantity = line.item.quantity ?: 1,
+                                    delta = -1
+                                )
+                            },
+                            onRemove = { viewModel.remove(line.item.id.orEmpty()) }
                         )
                     }
-                }
 
-                item {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                }
-
-                item {
-                    Text(
-                        text = "Данные пассажира",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                item {
-                    OutlinedTextField(
-                        value = uiState.passengerName,
-                        onValueChange = viewModel::onPassengerNameChange,
-                        label = { Text("Имя и фамилия") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                item {
-                    OutlinedTextField(
-                        value = uiState.passengerEmail,
-                        onValueChange = viewModel::onPassengerEmailChange,
-                        label = { Text("Email") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                item {
-                    OutlinedTextField(
-                        value = uiState.passengerPhone,
-                        onValueChange = viewModel::onPassengerPhoneChange,
-                        label = { Text("Телефон (необязательно)") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                item {
-                    // travel_date обязателен на сервере — без него 400.
-                    OutlinedTextField(
-                        value = uiState.travelDate,
-                        onValueChange = viewModel::onTravelDateChange,
-                        label = { Text("Дата поездки (ГГГГ-ММ-ДД)") },
-                        placeholder = { Text("2027-08-14") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        NumberField(
-                            value = uiState.nights,
-                            onValueChange = viewModel::onNightsChange,
-                            label = "Ночей",
-                            modifier = Modifier.weight(1f)
-                        )
-                        NumberField(
-                            value = uiState.adults,
-                            onValueChange = viewModel::onAdultsChange,
-                            label = "Взрослых",
-                            modifier = Modifier.weight(1f)
-                        )
-                        NumberField(
-                            value = uiState.children,
-                            onValueChange = viewModel::onChildrenChange,
-                            label = "Детей",
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                if (uiState.checkoutError != null) {
                     item {
-                        Text(
-                            text = uiState.checkoutError!!,
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodyMedium
+                        OrderSummaryCard(
+                            linesCount = uiState.lines.size,
+                            totalPrice = uiState.totalPrice,
+                            currency = uiState.currency
                         )
                     }
-                }
 
-                item {
-                    MainButton(
-                        textButton = if (uiState.isCheckingOut) "Оформляем…" else "Оформить заказ",
-                        onClickButton = viewModel::checkout,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp, bottom = 24.dp)
-                    )
+                    item {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text(
+                                    text = "Данные пассажира",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                GotravelTextField(
+                                    value = uiState.passengerName,
+                                    onValueChange = viewModel::onPassengerNameChange,
+                                    label = "Имя и фамилия",
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                GotravelTextField(
+                                    value = uiState.passengerEmail,
+                                    onValueChange = viewModel::onPassengerEmailChange,
+                                    label = "Email",
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Email
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                GotravelTextField(
+                                    value = uiState.passengerPhone,
+                                    onValueChange = viewModel::onPassengerPhoneChange,
+                                    label = "Телефон (необязательно)",
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Phone
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                GotravelTextField(
+                                    value = uiState.travelDate,
+                                    onValueChange = viewModel::onTravelDateChange,
+                                    label = "Дата поездки (ГГГГ-ММ-ДД)",
+                                    placeholder = "2027-08-14",
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    NumberField(
+                                        value = uiState.nights,
+                                        onValueChange = viewModel::onNightsChange,
+                                        label = "Ночей",
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    NumberField(
+                                        value = uiState.adults,
+                                        onValueChange = viewModel::onAdultsChange,
+                                        label = "Взрослых",
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    NumberField(
+                                        value = uiState.children,
+                                        onValueChange = viewModel::onChildrenChange,
+                                        label = "Детей",
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (uiState.checkoutError != null) {
+                        item {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.errorContainer
+                            ) {
+                                Text(
+                                    text = uiState.checkoutError!!,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.padding(14.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    item {
+                        GotravelPrimaryButton(
+                            text = if (uiState.isCheckingOut) "Оформляем…" else "Оформить заказ",
+                            onClick = viewModel::checkout,
+                            loading = uiState.isCheckingOut,
+                            enabled = !uiState.isCheckingOut,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp, bottom = 12.dp)
+                        )
+                    }
                 }
             }
         }
@@ -248,73 +252,169 @@ private fun CartLineCard(
     onMinus: () -> Unit,
     onRemove: () -> Unit
 ) {
-    Card(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-        )
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = line.tour?.title ?: "Тур без названия",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(onClick = onRemove) {
-                    Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = "Удалить",
-                        tint = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
-
-            line.tour?.let { tour ->
-                Text(
-                    text = "${tour.durationDays ?: 0} дн. · ${tour.startDate?.take(10).orEmpty()}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Row(
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            FeedImage(
+                model = line.tour?.imageUrl,
+                contentDescription = line.tour?.title,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .size(80.dp)
+                    .clip(RoundedCornerShape(14.dp)),
+                fallbackIcon = Icons.Outlined.Luggage,
+                fallbackTint = GotravelAccents.Violet,
+                fallbackBackground = GotravelAccents.VioletSoft
+            )
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp)
             ) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Text(
+                        text = line.tour?.title ?: "Тур без названия",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(top = 2.dp)
+                    )
+                    IconButton(
+                        onClick = onRemove,
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Delete,
+                            contentDescription = "Удалить",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+
                 Text(
-                    text = line.price.asMoney(line.currency),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
+                    text = listOfNotNull(
+                        line.tour?.durationDays?.let { daysRu(it) },
+                        line.tour?.startDate?.asDate()
+                    ).joinToString(" · ").ifBlank { "Тур" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp)
                 )
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onMinus) {
-                        Icon(Icons.Default.Remove, contentDescription = "Меньше")
-                    }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = line.total.asMoney(line.currency),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    QuantityButton(
+                        icon = Icons.Filled.Remove,
+                        contentDescription = "Уменьшить количество",
+                        onClick = onMinus
+                    )
                     Text(
                         text = "${line.item.quantity ?: 1}",
-                        style = MaterialTheme.typography.titleMedium
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .padding(horizontal = 10.dp)
+                            .width(16.dp)
                     )
-                    IconButton(onClick = onPlus) {
-                        Icon(Icons.Default.Add, contentDescription = "Больше")
-                    }
+                    QuantityButton(
+                        icon = Icons.Filled.Add,
+                        contentDescription = "Увеличить количество",
+                        onClick = onPlus
+                    )
                 }
             }
+        }
+    }
+}
 
-            Text(
-                text = "Сумма: ${line.total.asMoney(line.currency)}",
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(top = 2.dp)
+@Composable
+private fun QuantityButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.size(32.dp),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.primary
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(16.dp)
             )
+        }
+    }
+}
+
+@Composable
+private fun OrderSummaryCard(
+    linesCount: Int,
+    totalPrice: Double,
+    currency: String
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Туры ($linesCount)",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = totalPrice.asMoney(currency),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 12.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Итого",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = totalPrice.asMoney(currency),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
         }
     }
 }
@@ -326,10 +426,10 @@ private fun NumberField(
     label: String,
     modifier: Modifier = Modifier
 ) {
-    OutlinedTextField(
+    GotravelTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label) },
+        label = label,
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         modifier = modifier

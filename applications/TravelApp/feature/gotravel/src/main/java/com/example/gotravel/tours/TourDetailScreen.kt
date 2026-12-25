@@ -1,6 +1,9 @@
 package com.example.gotravel.tours
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -8,18 +11,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Luggage
+import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -32,26 +37,31 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
 import com.example.gotravel.common.ErrorState
+import com.example.gotravel.common.GotravelAccents
 import com.example.gotravel.common.GotravelListSkeleton
+import com.example.gotravel.common.GotravelOutlineButton
+import com.example.gotravel.common.GotravelPrimaryButton
+import com.example.gotravel.common.GotravelTextField
 import com.example.gotravel.common.GotravelTopBar
+import com.example.gotravel.common.GotravelTonalButton
 import com.example.gotravel.common.asDate
 import com.example.gotravel.common.asMoney
-import com.example.gotravel.common.asStars
-import com.example.uikit.uicomponents.buttons.MainButton
+import com.example.gotravel.common.daysRu
+import com.example.gotravel.common.shimmer
+import com.example.gotravel.components.FeedImage
+import com.example.network.gotravel.dto.ReviewDto
 
 /**
- * Экран деталей тура.
- *
- * Содержит всё, что есть в API про тур: описание, даты, цену,
- * отзывы и форму отзыва. Кнопка «В корзину» дергает POST /cart/add.
+ * Экран деталей тура: обложка, описание, даты, цена, кнопка «В корзину»,
+ * отзывы и форма отзыва.
  */
 @Composable
 fun TourDetailScreen(
@@ -65,6 +75,7 @@ fun TourDetailScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(tourId) { viewModel.start(tourId) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.syncAuth() }
 
     LaunchedEffect(uiState.message) {
         uiState.message?.let {
@@ -76,22 +87,43 @@ fun TourDetailScreen(
     LaunchedEffect(uiState.requireLogin) {
         if (uiState.requireLogin) {
             snackbarHostState.showSnackbar("Сначала войдите в аккаунт")
-            viewModel.consumeMessage()
         }
     }
 
     Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = { GotravelTopBar(title = "Тур", onBack = onBack) }
     ) { padding ->
-
         when {
-            uiState.isLoading -> GotravelListSkeleton(rows = 3)
+            uiState.isLoading -> Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .height(240.dp)
+                            .shimmer(RoundedCornerShape(24.dp))
+                    )
+                    GotravelListSkeleton(rows = 3)
+                }
+            }
 
-            uiState.error != null -> ErrorState(
-                message = uiState.error!!,
-                onRetry = viewModel::retry
-            )
+            uiState.error != null -> Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+            ) {
+                ErrorState(
+                    message = uiState.error!!,
+                    onRetry = viewModel::retry
+                )
+            }
 
             uiState.tour != null -> {
                 val tour = uiState.tour!!
@@ -102,147 +134,343 @@ fun TourDetailScreen(
                         .padding(padding)
                         .verticalScroll(rememberScrollState())
                 ) {
-                    AsyncImage(
-                        model = tour.imageUrl,
-                        contentDescription = tour.title,
-                        contentScale = ContentScale.Crop,
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(220.dp)
-                    )
+                            .padding(horizontal = 16.dp)
+                            .height(240.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                    ) {
+                        FeedImage(
+                            model = tour.imageUrl,
+                            contentDescription = tour.title,
+                            modifier = Modifier.fillMaxSize(),
+                            fallbackIcon = Icons.Outlined.Luggage,
+                            fallbackTint = GotravelAccents.Violet,
+                            fallbackBackground = GotravelAccents.VioletSoft
+                        )
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            tour.durationDays?.takeIf { it > 0 }?.let { days ->
+                                DetailPhotoPill(daysRu(days))
+                            }
+                            DetailPhotoPill(
+                                text = if (tour.available == false) "Мест нет" else "Доступен",
+                                textColor = if (tour.available == false) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    GotravelAccents.Green
+                                }
+                            )
+                        }
+                    }
 
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(
+                        modifier = Modifier.padding(
+                            start = 20.dp,
+                            end = 20.dp,
+                            top = 16.dp,
+                            bottom = 32.dp
+                        )
+                    ) {
                         Text(
                             text = tour.title ?: "Тур",
                             style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "${tour.durationDays ?: 0} дн. · " +
-                                "${tour.startDate.asDate()} — ${tour.endDate.asDate()}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = tour.price.asMoney(tour.currency),
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.ExtraBold
+                            color = MaterialTheme.colorScheme.onSurface
                         )
 
-                        val description = tour.description
-                        if (!description.isNullOrBlank()) {
-                            Spacer(Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.padding(top = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.CalendarMonth,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(17.dp)
+                            )
                             Text(
-                                text = description,
-                                style = MaterialTheme.typography.bodyMedium
+                                text = "${tour.startDate.asDate()} — ${tour.endDate.asDate()}" +
+                                    " · ${daysRu(tour.durationDays)}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 7.dp)
                             )
                         }
 
-                        Spacer(Modifier.height(16.dp))
-                        MainButton(
-                            textButton = if (uiState.isAddingToCart) "Добавляем…" else "В корзину",
-                            onClickButton = viewModel::addToCart,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        if (uiState.requireLogin) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                androidx.compose.material3.TextButton(onClick = onLoginClick) {
-                                    Text("Войти в аккаунт")
-                                }
-                                androidx.compose.material3.TextButton(onClick = onOpenCart) {
-                                    Text("Открыть корзину")
-                                }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 16.dp),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Цена за тур",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = tour.price.asMoney(tour.currency),
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(top = 2.dp)
+                                )
                             }
                         }
 
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 16.dp))
-
-                        Text(
-                            text = "Отзывы (${uiState.reviews.size})",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(Modifier.height(8.dp))
-
-                        if (uiState.reviews.isEmpty()) {
+                        val description = tour.description
+                        if (!description.isNullOrBlank()) {
                             Text(
-                                text = "Пока никто не оставил отзыв",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "О туре",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(top = 22.dp)
                             )
-                        } else {
-                            uiState.reviews.forEach { review ->
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 4.dp),
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                                ) {
-                                    Column(modifier = Modifier.padding(10.dp)) {
-                                        Text(
-                                            text = review.rating.asStars(),
-                                            color = MaterialTheme.colorScheme.primary
+                            Text(
+                                text = description,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f),
+                                lineHeight = 21.sp,
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
+                        }
+
+                        GotravelPrimaryButton(
+                            text = if (uiState.isAddingToCart) "Добавляем…" else "В корзину",
+                            onClick = viewModel::addToCart,
+                            loading = uiState.isAddingToCart,
+                            enabled = !uiState.isAddingToCart,
+                            leadingIcon = Icons.Outlined.ShoppingCart,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 20.dp)
+                        )
+
+                        if (uiState.requireLogin) {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 12.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp)) {
+                                    Text(
+                                        text = "Чтобы добавить тур в корзину, войдите в аккаунт GoTravel.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        GotravelTonalButton(
+                                            text = "Войти",
+                                            onClick = onLoginClick,
+                                            modifier = Modifier.weight(1f)
                                         )
-                                        Text(
-                                            text = review.comment ?: "Без комментария",
-                                            style = MaterialTheme.typography.bodyMedium
-                                        )
-                                        Text(
-                                            text = review.createdAt.asDate(),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        GotravelOutlineButton(
+                                            text = "Открыть корзину",
+                                            onClick = onOpenCart,
+                                            modifier = Modifier.weight(1f)
                                         )
                                     }
                                 }
                             }
                         }
 
-                        Spacer(Modifier.height(16.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 28.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Отзывы",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Surface(
+                                modifier = Modifier.padding(start = 8.dp),
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant
+                            ) {
+                                Text(
+                                    text = uiState.reviews.size.toString(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
 
-                        // Форма отзыва
-                        Text(
-                            text = "Оставить отзыв",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Row {
-                            (1..5).forEach { star ->
-                                IconButton(onClick = { viewModel.onRatingChange(star) }) {
-                                    Icon(
-                                        imageVector = if (star <= uiState.rating) {
-                                            Icons.Default.Star
-                                        } else {
-                                            Icons.Default.StarBorder
-                                        },
-                                        contentDescription = "$star",
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
+                        if (uiState.reviews.isEmpty()) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Text(
+                                    text = "Пока никто не оставил отзыв — станьте первым.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(16.dp)
+                                )
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                uiState.reviews.forEach { review ->
+                                    ReviewItem(review = review)
                                 }
                             }
                         }
-                        OutlinedTextField(
-                            value = uiState.comment,
-                            onValueChange = viewModel::onCommentChange,
-                            placeholder = { Text("Ваш отзыв") },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        MainButton(
-                            textButton = if (uiState.isSubmittingReview) "Отправляем…" else "Отправить отзыв",
-                            onClickButton = { viewModel.submitReview {} },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(Modifier.height(24.dp))
+
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 16.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
+                                Text(
+                                    text = "Оставить отзыв",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Ваша оценка",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 12.dp)
+                                )
+                                Row(
+                                    modifier = Modifier.padding(top = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    (1..5).forEach { star ->
+                                        Icon(
+                                            imageVector = if (star <= uiState.rating) {
+                                                Icons.Filled.Star
+                                            } else {
+                                                Icons.Filled.StarBorder
+                                            },
+                                            contentDescription = "Оценка $star",
+                                            tint = if (star <= uiState.rating) {
+                                                GotravelAccents.Star
+                                            } else {
+                                                MaterialTheme.colorScheme.outline
+                                            },
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .clickable { viewModel.onRatingChange(star) }
+                                                .padding(5.dp)
+                                        )
+                                    }
+                                }
+                                GotravelTextField(
+                                    value = uiState.comment,
+                                    onValueChange = viewModel::onCommentChange,
+                                    placeholder = "Поделитесь впечатлениями о туре",
+                                    singleLine = false,
+                                    minLines = 3,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 10.dp)
+                                )
+                                GotravelPrimaryButton(
+                                    text = if (uiState.isSubmittingReview) "Отправляем…" else "Отправить отзыв",
+                                    onClick = { viewModel.submitReview {} },
+                                    loading = uiState.isSubmittingReview,
+                                    enabled = !uiState.isSubmittingReview,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 12.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DetailPhotoPill(
+    text: String,
+    textColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color(0xFF101828)
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.94f)
+    ) {
+        Text(
+            text = text,
+            color = textColor,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+        )
+    }
+}
+
+@Composable
+private fun ReviewItem(review: ReviewDto) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                    val rating = review.rating?.coerceIn(0, 5) ?: 0
+                    repeat(5) { index ->
+                        Icon(
+                            imageVector = if (index < rating) {
+                                Icons.Filled.Star
+                            } else {
+                                Icons.Filled.StarBorder
+                            },
+                            contentDescription = null,
+                            tint = if (index < rating) {
+                                GotravelAccents.Star
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            },
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = review.createdAt.asDate(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                text = review.comment?.takeIf { it.isNotBlank() } ?: "Без комментария",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(top = 8.dp)
+            )
         }
     }
 }

@@ -1,0 +1,181 @@
+name: GoTravel CI/CD - Build & Telegram
+
+on:
+  push:
+    branches:
+      - gotravel
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: 'GoTravel backend base URL baked into the APK'
+        required: false
+        default: 'http://10.0.2.2:8080/'
+      send_to_telegram:
+        description: 'Send the built APK to Telegram'
+        type: boolean
+        default: true
+
+concurrency:
+  group: gotravel-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VERSION_NAME: "1.0.${{ github.run_number }}"
+  VERSION_CODE: "${{ github.run_number }}"
+  GRADLE_OPTS: "-Dorg.gradle.parallel=true -Dorg.gradle.caching=true -Dorg.gradle.daemon=false -Xmx4g -XX:MaxMetaspaceSize=1g -XX:+HeapDumpOnOutOfMemoryError"
+  # Telegram Bot API allows bots to upload documents up to 50 MB (50 000 000 bytes).
+  MAX_APK_BYTES: "50000000"
+
+jobs:
+  build_and_send:
+    name: Build GoTravel Release APK & send to Telegram
+    runs-on: ubuntu-latest
+    env:
+      BASE_URL: ${{ github.event.inputs.base_url || 'http://10.0.2.2:8080/' }}
+      SEND_TO_TELEGRAM: ${{ github.event.inputs.send_to_telegram || 'true' }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle Cache
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          cache-read-only: false
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Extract commit info
+        shell: bash
+        run: |
+          COMMIT_TITLE=$(git log -1 --format='%s' | cut -c 1-200)
+          COMMIT_AUTHOR=$(git log -1 --format='%an')
+          COMMIT_HASH=$(git rev-parse --short HEAD)
+          {
+            echo "COMMIT_TITLE=$COMMIT_TITLE"
+            echo "COMMIT_AUTHOR=$COMMIT_AUTHOR"
+            echo "COMMIT_HASH=$COMMIT_HASH"
+          } >> "$GITHUB_ENV"
+
+      - name: Build TravelApp Release APK (includes GoTravel mini-app)
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew :applications:TravelApp:assembleRelease \
+            -PversionCode="${VERSION_CODE}" \
+            -PversionName="${VERSION_NAME}" \
+            -Pgotravel.baseUrl="${BASE_URL}" \
+            --stacktrace 2>&1 | tee build_output.log
+
+      - name: Prepare APK and check 50 MB limit
+        id: prepare_apk
+        shell: bash
+        run: |
+          APK_DIR="applications/TravelApp/build/outputs/apk/release"
+          APK_FILE=$(find "$APK_DIR" -maxdepth 1 -name "*.apk" | sort | head -n 1)
+          if [ -z "$APK_FILE" ]; then
+            echo "::error::Release APK not found in $APK_DIR"
+            exit 1
+          fi
+
+          mkdir -p apks_to_send
+          TARGET_APK="apks_to_send/GoTravel_TravelApp_v${VERSION_NAME}.apk"
+          cp "$APK_FILE" "$TARGET_APK"
+
+          APK_SIZE_BYTES=$(stat -c%s "$TARGET_APK")
+          APK_SIZE_MB=$(awk -v b="$APK_SIZE_BYTES" 'BEGIN { printf "%.2f", b / 1048576 }')
+
+          echo "apk_path=$TARGET_APK" >> "$GITHUB_OUTPUT"
+          echo "apk_size_bytes=$APK_SIZE_BYTES" >> "$GITHUB_OUTPUT"
+          echo "apk_size_mb=$APK_SIZE_MB" >> "$GITHUB_OUTPUT"
+          ls -lh "$TARGET_APK"
+          echo "APK size: ${APK_SIZE_MB} MB (${APK_SIZE_BYTES} bytes), limit: ${MAX_APK_BYTES} bytes"
+
+          if [ "$APK_SIZE_BYTES" -ge "$MAX_APK_BYTES" ]; then
+            echo "::error::APK is ${APK_SIZE_MB} MB, which exceeds the 50 MB Telegram limit."
+            exit 1
+          fi
+
+      - name: Upload APK artifact
+        if: always() && steps.prepare_apk.outputs.apk_path != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: GoTravel-TravelApp-release-${{ env.VERSION_NAME }}
+          path: ${{ steps.prepare_apk.outputs.apk_path }}
+          retention-days: 14
+
+      - name: Send APK to Telegram
+        if: env.SEND_TO_TELEGRAM != 'false'
+        shell: bash
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          APK_PATH: ${{ steps.prepare_apk.outputs.apk_path }}
+          APK_SIZE: ${{ steps.prepare_apk.outputs.apk_size_mb }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "::error::Add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID to GitHub Actions secrets."
+            exit 1
+          fi
+
+          CAPTION="GoTravel (TravelApp) Release APK
+          Version: ${VERSION_NAME} (#${VERSION_CODE})
+          Branch: gotravel
+          Size: ${APK_SIZE} MB (limit 50 MB)
+          Author: ${COMMIT_AUTHOR}
+          Commit: ${COMMIT_HASH} - ${COMMIT_TITLE}
+          API: ${BASE_URL}
+          Run: ${RUN_URL}"
+
+          curl --fail-with-body -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
+            -F "chat_id=${TELEGRAM_CHAT_ID}" \
+            -F "document=@${APK_PATH}" \
+            -F "caption=${CAPTION}"
+
+      - name: Notify Telegram on build failure
+        if: failure()
+        continue-on-error: true
+        shell: bash
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ACTOR: ${{ github.actor }}
+          COMMIT_SHA: ${{ github.sha }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "Telegram secrets are not configured; skipping failure notification."
+            exit 0
+          fi
+
+          ERROR_TAIL="Build log is empty"
+          if [ -f build_output.log ]; then
+            ERROR_TAIL=$(grep -A 15 "What went wrong:" build_output.log | head -n 20 || true)
+            [ -z "$ERROR_TAIL" ] && ERROR_TAIL=$(tail -n 20 build_output.log || true)
+            ERROR_TAIL=$(printf '%s' "$ERROR_TAIL" | cut -c 1-1500)
+          fi
+
+          MSG="GoTravel build failed
+          Version: ${VERSION_NAME} (#${VERSION_CODE})
+          Branch: gotravel
+          Author: ${ACTOR}
+          Commit: ${COMMIT_SHA}
+
+          Details:
+          ${ERROR_TAIL}
+
+          Logs: ${RUN_URL}"
+
+          curl --fail-with-body -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=${MSG}"

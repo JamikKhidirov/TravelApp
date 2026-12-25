@@ -45,6 +45,14 @@ class HomeViewModel @Inject constructor(
         refresh()
     }
 
+    /** Обновляет только признак авторизации при возврате на экран. */
+    fun syncAuth() {
+        val isAuthorized = repository.isAuthorized
+        if (_uiState.value.isAuthorized != isAuthorized) {
+            _uiState.update { it.copy(isAuthorized = isAuthorized) }
+        }
+    }
+
     fun refresh() {
         viewModelScope.launch {
             _uiState.update {

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="gotravel_ic_background">#005BFF</color>
+    <color name="gotravel_splash_background">#005BFF</color>
+    <color name="gotravel_window_background">#F5F6FA</color>
+</resources>
