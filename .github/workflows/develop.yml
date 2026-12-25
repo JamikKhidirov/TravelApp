@@ -14,7 +14,7 @@ on:
 env:
   VERSION_NAME: "2.0.${{ github.run_number }}-dev"
   VERSION_CODE: "${{ github.run_number }}"
-  GRADLE_OPTS: "-Dorg.gradle.parallel=true -Dorg.gradle.caching=true -Dorg.gradle.daemon=false"
+  GRADLE_OPTS: "-Dorg.gradle.parallel=true -Dorg.gradle.caching=true -Dorg.gradle.daemon=false -Xmx4g -XX:MaxMetaspaceSize=1g -XX:+HeapDumpOnOutOfMemoryError"
 
 jobs:
   test:
