@@ -1,54 +1,49 @@
 package com.example.khlink.notifications
 
+import android.Manifest
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.media.RingtoneManager
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.app.Person
 import androidx.core.app.RemoteInput
+import androidx.core.content.ContextCompat
 import com.example.khlink.R
-import com.example.khlink.core.common.CallNotificationPermissions
-import com.example.khlink.core.common.dataOrNull
 import com.example.khlink.core.domain.realtime.RealtimeEvent
 import com.example.khlink.core.domain.realtime.RealtimeService
 import com.example.khlink.core.domain.repository.AuthRepository
-import com.example.khlink.core.domain.usecase.GetCallUseCase
 import com.example.khlink.core.domain.usecase.MarkChatReadUseCase
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Локальный центр уведомлений.
  *
  * Слушает глобальный [RealtimeService] (WebSocket) на уровне приложения и показывает:
  * - уведомление о новом сообщении с быстрым ответом (RemoteInput) и действием «Прочитано»;
- * - полноэкранное уведомление о входящем звонке (CallStyle + full-screen intent)
- *   с действиями «Ответить» / «Отклонить»;
- * - снимает уведомление звонка при `call.ended`, открытии экрана звонка или отклонении.
+ * - уведомление о входящем звонке с действиями «Ответить» / «Отклонить»;
+ * - снимает уведомление звонка при `call.ended`.
  *
  * Дедупликация: сервер может прислать и `message.new`, и `notification` для одного
  * и того же сообщения — уведомление показывается один раз по `messageId`.
- * Для звонков после закрытия/завершения id запоминается, чтобы повторный
- * `call.started` при переподключении WS не запускал звонок и рингтон заново.
  */
 @Singleton
 class NotificationCenter @Inject constructor(
     @ApplicationContext private val context: Context,
     private val realtimeService: RealtimeService,
     private val authRepository: AuthRepository,
-    private val markChatReadUseCase: MarkChatReadUseCase,
-    private val getCallUseCase: GetCallUseCase
+    private val markChatReadUseCase: MarkChatReadUseCase
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -59,12 +54,6 @@ class NotificationCenter @Inject constructor(
             size > MAX_SEEN_MESSAGES
     }
     private val seenLock = Any()
-
-    private val suppressedCalls = object : LinkedHashMap<String, Long>(32, 0.75f, false) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean =
-            size > MAX_SUPPRESSED_CALLS
-    }
-    private val suppressedCallsLock = Any()
 
     /** Запускается один раз из [com.example.khlink.KhLinkApplication]. */
     fun start() {
@@ -85,12 +74,8 @@ class NotificationCenter @Inject constructor(
         }
     }
 
-    /**
-     * Снимает уведомление о звонке и подавляет повторный показ этого же звонка:
-     * экран звонка открыт, пользователь ответил/отклонил или звонок завершился.
-     */
+    /** Снимает уведомление о звонке (открыт экран звонка, ответили или отклонили). */
     fun cancelCall(callId: String) {
-        suppressCall(callId)
         val tag = NotificationActions.callTag(callId)
         NotificationManagerCompat.from(context).cancel(tag, NotificationActions.notificationId(tag))
     }
@@ -133,38 +118,13 @@ class NotificationCenter @Inject constructor(
 
     private fun handleCallStarted(call: ParsedNotification.CallStarted) {
         val selfId = authRepository.currentUserId.value
-        if (selfId != null && (call.initiatorId == selfId || call.userId == selfId)) return
-        if (isCallSuppressed(call.callId)) return
-        if (!canPostNotifications()) return
-        showCallNotification(call)
-        if (call.callerName.isNullOrBlank()) {
-            scope.launch { enrichCallNotification(call) }
-        }
-    }
-
-    /**
-     * В событии `call.started` сервер обычно не присылает имя звонящего.
-     * Догружаем запись звонка (GET /calls/{id}) и обновляем уведомление с именем,
-     * чтобы на экране блокировки было видно, кто звонит.
-     */
-    private suspend fun enrichCallNotification(call: ParsedNotification.CallStarted) {
-        val record = runCatching { getCallUseCase(call.callId) }.getOrNull()?.dataOrNull() ?: return
-        if (record.status.equals("ended", ignoreCase = true) ||
-            record.status.equals("missed", ignoreCase = true)
+        if (selfId != null &&
+            (call.initiatorId == selfId || call.userId == selfId)
         ) {
-            cancelCall(call.callId)
             return
         }
-        if (isCallSuppressed(call.callId)) return
-        val name = record.peerName.trim()
-            .takeIf { it.isNotEmpty() && it != "Собеседник" }
-            ?: return
-        showCallNotification(
-            call.copy(
-                callerName = name,
-                video = call.video || record.isVideo
-            )
-        )
+        if (!canPostNotifications()) return
+        showCallNotification(call)
     }
 
     private fun markSeen(messageId: String): Boolean = synchronized(seenLock) {
@@ -181,31 +141,6 @@ class NotificationCenter @Inject constructor(
         if (seenMessages.containsKey(messageId)) return false
         seenMessages[messageId] = now
         true
-    }
-
-    private fun suppressCall(callId: String) = synchronized(suppressedCallsLock) {
-        val now = SystemClock.elapsedRealtime()
-        val iterator = suppressedCalls.entries.iterator()
-        while (iterator.hasNext()) {
-            val entry = iterator.next()
-            if (now - entry.value > SUPPRESSED_CALL_TTL_MS) {
-                iterator.remove()
-            } else {
-                break
-            }
-        }
-        suppressedCalls.remove(callId)
-        suppressedCalls[callId] = now
-    }
-
-    private fun isCallSuppressed(callId: String): Boolean = synchronized(suppressedCallsLock) {
-        val timestamp = suppressedCalls[callId] ?: return@synchronized false
-        if (SystemClock.elapsedRealtime() - timestamp > SUPPRESSED_CALL_TTL_MS) {
-            suppressedCalls.remove(callId)
-            false
-        } else {
-            true
-        }
     }
 
     private fun showMessageNotification(message: ParsedNotification.Message) {
@@ -287,8 +222,8 @@ class NotificationCenter @Inject constructor(
         val callId = call.callId
         val tag = NotificationActions.callTag(callId)
         val id = NotificationActions.notificationId(tag)
-        val callerName = call.callerName?.trim()?.takeIf { it.isNotEmpty() } ?: "Входящий звонок"
-        val kind = if (call.video) "Входящий видеозвонок" else "Входящий звонок"
+        val title = if (call.video) "Входящий видеозвонок" else "Входящий звонок"
+        val text = "Нажмите, чтобы ответить"
 
         val contentPendingIntent = PendingIntent.getActivity(
             context,
@@ -331,44 +266,21 @@ class NotificationCenter @Inject constructor(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val caller = Person.Builder()
-            .setName(callerName)
-            .setImportant(true)
-            .setKey(call.initiatorId ?: callId)
-            .build()
-
-        // CallStyle сам добавляет системные кнопки «Ответить»/«Отклонить»
-        // (на Android 12+ — в стиле системного звонка, на старых версиях — обычными action).
-        val callStyle = NotificationCompat.CallStyle
-            .forIncomingCall(caller, declinePendingIntent, answerPendingIntent)
-            .setIsVideo(call.video)
-
         val builder = NotificationCompat.Builder(context, KhNotificationChannels.CALLS)
             .setSmallIcon(R.drawable.ic_stat_call)
-            .setStyle(callStyle)
-            .setContentTitle(callerName)
-            .setContentText(kind)
+            .setContentTitle(title)
+            .setContentText(text)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
             .setOngoing(true)
-            // Первый показ звонка будит и звонит, обновление (например, с именем
-            // звонящего) не должно повторно запускать рингтон и full-screen intent.
-            .setOnlyAlertOnce(true)
-            .setShowWhen(true)
-            .setWhen(System.currentTimeMillis())
             .setContentIntent(contentPendingIntent)
-            // Всегда выставляем full-screen intent: на Android 14+ без разрешения
-            // система сама аккуратно заменит его на heads-up уведомление.
-            .setFullScreenIntent(contentPendingIntent, true)
+            .addAction(R.drawable.ic_stat_call, "Ответить", answerPendingIntent)
+            .addAction(R.drawable.ic_stat_call_end, "Отклонить", declinePendingIntent)
 
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            val ringtone = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            if (ringtone != null) {
-                builder.setSound(ringtone)
-            }
-            builder.setVibrate(KhNotificationChannels.CALL_VIBRATION_PATTERN)
+        if (canUseFullScreenIntent()) {
+            builder.setFullScreenIntent(contentPendingIntent, true)
         }
 
         notifySafe(tag, id, builder.build())
@@ -381,13 +293,27 @@ class NotificationCenter @Inject constructor(
         }
     }
 
-    private fun canPostNotifications(): Boolean =
-        CallNotificationPermissions.canPostNotifications(context)
+    private fun canPostNotifications(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+        return NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+
+    private fun canUseFullScreenIntent(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return true
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: return false
+        return manager.canUseFullScreenIntent()
+    }
 
     private companion object {
         const val MAX_SEEN_MESSAGES = 300
         const val SEEN_TTL_MS = 3 * 60 * 1000L
-        const val MAX_SUPPRESSED_CALLS = 64
-        const val SUPPRESSED_CALL_TTL_MS = 5 * 60 * 1000L
     }
 }

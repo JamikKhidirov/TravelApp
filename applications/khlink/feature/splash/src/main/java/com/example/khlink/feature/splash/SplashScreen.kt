@@ -62,12 +62,10 @@ import kotlinx.coroutines.delay
 fun SplashScreen(
     versionName: String,
     onFinished: (Boolean) -> Unit,
-    fastStart: Boolean = false,
     viewModel: SplashViewModel = hiltViewModel()
 ) {
     val isAuthorized by viewModel.isAuthorized.collectAsStateWithLifecycle()
     val currentAuthorized by rememberUpdatedState(isAuthorized)
-    val currentFastStart by rememberUpdatedState(fastStart)
 
     var revealed by remember { mutableStateOf(false) }
     val logoScale by animateFloatAsState(
@@ -91,10 +89,7 @@ fun SplashScreen(
 
     LaunchedEffect(Unit) {
         revealed = true
-        // Запуск из уведомления о входящем звонке не должен ждать анимацию сплэша.
-        if (!currentFastStart) {
-            delay(2_100)
-        }
+        delay(2_100)
         onFinished(currentAuthorized)
     }
 

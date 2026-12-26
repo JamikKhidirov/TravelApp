@@ -20,7 +20,6 @@ data class UserDto(
     @SerializedName("online", alternate = ["is_online", "isOnline"])
     val isOnline: Boolean? = null,
     val role: String? = null,
-    val bio: String? = null,
     @SerializedName("created_at") val createdAt: String? = null
 )
 

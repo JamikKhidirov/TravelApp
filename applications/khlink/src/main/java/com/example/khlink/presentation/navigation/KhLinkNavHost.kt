@@ -74,9 +74,7 @@ fun KhLinkNavHost() {
             }
 
             is NotificationTarget.OpenCall -> {
-                if (target.autoAnswer) {
-                    notificationCenter.cancelCall(target.callId)
-                }
+                notificationCenter.cancelCall(target.callId)
                 navController.navigate(
                     KhLinkRoutes.call(
                         callId = target.callId,
@@ -112,8 +110,6 @@ fun KhLinkNavHost() {
         composable(KhLinkRoutes.SPLASH) {
             SplashScreen(
                 versionName = BuildConfig.VERSION_NAME,
-                // Входящий звонок из full-screen intent не ждёт анимацию сплэша.
-                fastStart = pendingTarget is NotificationTarget.OpenCall,
                 onFinished = { authorized ->
                     val destination = if (authorized) {
                         KhLinkRoutes.MAIN
@@ -159,6 +155,7 @@ fun KhLinkNavHost() {
                     )
                 },
                 onOpenCall = { launch ->
+                    notificationCenter.cancelCall(launch.callId)
                     navController.navigate(
                         KhLinkRoutes.call(
                             callId = launch.callId,
@@ -199,6 +196,7 @@ fun KhLinkNavHost() {
             ChatScreen(
                 onBack = { navController.popBackStack() },
                 onOpenCall = { launch ->
+                    notificationCenter.cancelCall(launch.callId)
                     navController.navigate(
                         KhLinkRoutes.call(
                             callId = launch.callId,
@@ -251,17 +249,12 @@ fun KhLinkNavHost() {
         ) { entry ->
             val autoAnswer = entry.arguments?.getString("answer") == "true"
             val callIdArg = entry.arguments?.getString("callId").orEmpty()
+            LaunchedEffect(callIdArg) {
+                if (callIdArg.isNotBlank()) notificationCenter.cancelCall(callIdArg)
+            }
             CallScreen(
-                onClose = {
-                    // Экран звонка закрыт (отклонили, завершили, ошибка) —
-                    // снимаем уведомление и останавливаем рингтон.
-                    if (callIdArg.isNotBlank()) notificationCenter.cancelCall(callIdArg)
-                    navController.popBackStack()
-                },
-                autoAnswer = autoAnswer,
-                onAnswered = {
-                    if (callIdArg.isNotBlank()) notificationCenter.cancelCall(callIdArg)
-                }
+                onClose = { navController.popBackStack() },
+                autoAnswer = autoAnswer
             )
         }
     }

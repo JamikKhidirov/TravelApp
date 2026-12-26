@@ -1,6 +1,5 @@
 package com.example.khlink.core.media.metadata
 
-import android.content.Context
 import android.media.MediaMetadataRetriever
 import com.example.khlink.core.media.waveform.VoiceWaveformStore
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -16,7 +15,7 @@ interface VoiceMetadataResolver {
 
 @Singleton
 class AndroidVoiceMetadataResolver @Inject constructor(
-    @Suppress("unused") @ApplicationContext context: Context,
+    @Suppress("unused") @ApplicationContext context: android.content.Context,
     private val store: VoiceWaveformStore
 ) : VoiceMetadataResolver {
 
