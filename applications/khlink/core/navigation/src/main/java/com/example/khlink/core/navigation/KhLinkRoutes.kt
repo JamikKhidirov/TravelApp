@@ -9,6 +9,9 @@ object KhLinkRoutes {
 
     const val CHAT_PATTERN = "chat/{chatId}?title={title}&avatar={avatar}"
     const val CALL_PATTERN = "call/{callId}?chatId={chatId}&video={video}&incoming={incoming}&answer={answer}"
+    const val USER_PROFILE_PATTERN = "user/{userId}"
+
+    fun userProfile(userId: String): String = "user/${Uri.encode(userId)}"
 
     fun chat(chatId: String, title: String? = null, avatarUrl: String? = null): String {
         val safeTitle = Uri.encode(title.orEmpty())

@@ -5,12 +5,14 @@ import com.example.khlink.core.data.repository.CallRepositoryImpl
 import com.example.khlink.core.data.repository.ChatRepositoryImpl
 import com.example.khlink.core.data.repository.ContactRepositoryImpl
 import com.example.khlink.core.data.repository.NotificationRepositoryImpl
+import com.example.khlink.core.data.repository.PresenceRepositoryImpl
 import com.example.khlink.core.data.repository.UserRepositoryImpl
 import com.example.khlink.core.domain.repository.AuthRepository
 import com.example.khlink.core.domain.repository.CallRepository
 import com.example.khlink.core.domain.repository.ChatRepository
 import com.example.khlink.core.domain.repository.ContactRepository
 import com.example.khlink.core.domain.repository.NotificationRepository
+import com.example.khlink.core.domain.repository.PresenceRepository
 import com.example.khlink.core.domain.repository.UserRepository
 import dagger.Binds
 import dagger.Module
@@ -45,4 +47,8 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindNotificationRepository(impl: NotificationRepositoryImpl): NotificationRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindPresenceRepository(impl: PresenceRepositoryImpl): PresenceRepository
 }

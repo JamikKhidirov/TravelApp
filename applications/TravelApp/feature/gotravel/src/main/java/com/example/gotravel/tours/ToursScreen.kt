@@ -1,46 +1,50 @@
 package com.example.gotravel.tours
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Icon
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.gotravel.common.EmptyState
 import com.example.gotravel.common.ErrorState
+import com.example.gotravel.common.GotravelFilterChip
+import com.example.gotravel.common.GotravelHideBarsOnScroll
+import com.example.gotravel.common.GotravelSearchField
 import com.example.gotravel.common.GotravelTopBar
+import com.example.gotravel.common.SectionHeader
 import com.example.gotravel.common.ShimmerCard
+import com.example.gotravel.components.FeaturedTourCard
 import com.example.gotravel.components.TourCard
 import com.example.gotravel.destinations.LoadMoreFooter
 
 /**
- * Список туров. Заголовок показывает город, если экран открыт из направления.
- * Поиск закреплён сверху и не уезжает при скролле.
+ * Список туров. Если экран открыт из направления — в заголовке город,
+ * поиск закреплён над списком.
  */
 @Composable
 fun ToursScreen(
@@ -58,92 +62,180 @@ fun ToursScreen(
 
     val paging = uiState.paging
 
+    val listState = rememberLazyListState()
+    listState.GotravelHideBarsOnScroll()
+    val collapsed by remember(listState) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 24
+        }
+    }
+
     Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+        modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             GotravelTopBar(
-                title = city?.let { "Туры: $it" } ?: "Туры",
+                title = city?.takeIf { it.isNotBlank() }?.let { "Туры · $it" } ?: "Туры",
+                subtitle = "Туры на любой вкус и бюджет",
+                collapsed = collapsed,
                 onBack = onBack
             )
         }
     ) { padding ->
-
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(padding)
         ) {
-            stickyHeader {
-                Surface(color = MaterialTheme.colorScheme.background) {
-                    OutlinedTextField(
-                        value = uiState.query,
-                        onValueChange = viewModel::onQueryChange,
-                        placeholder = { Text("Поиск тура") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(18.dp),
-                        leadingIcon = {
-                            Icon(Icons.Default.Search, contentDescription = null)
-                        },
-                        trailingIcon = {
-                            if (uiState.query.isNotBlank()) {
-                                TextButton(onClick = viewModel::search) { Text("Найти") }
-                            }
-                        },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { viewModel.search() }),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp)
+            ) {
+                GotravelSearchField(
+                    value = uiState.query,
+                    onValueChange = viewModel::onQueryChange,
+                    placeholder = if (city.isNullOrBlank()) "Поиск тура" else "Поиск среди туров города",
+                    onSearch = viewModel::search
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    GotravelFilterChip(
+                        text = "Все туры",
+                        selected = !uiState.availableOnly,
+                        onClick = { viewModel.setAvailableOnly(false) }
+                    )
+                    GotravelFilterChip(
+                        text = "Только доступные",
+                        selected = uiState.availableOnly,
+                        onClick = { viewModel.setAvailableOnly(true) },
+                        leadingIcon = Icons.Outlined.CheckCircle
+                    )
+                }
+                if (uiState.total != null) {
+                    Text(
+                        text = "Найдено туров: ${uiState.total}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 8.dp, start = 4.dp)
                     )
                 }
             }
 
-            when {
-                paging.isLoading && paging.items.isEmpty() -> {
-                    items(6) {
-                        ShimmerCard(modifier = Modifier.padding(horizontal = 16.dp))
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Витрина «Рекомендуем» — только на общем списке без поиска и фильтров.
+                val showFeatured = destinationId.isNullOrBlank() &&
+                    uiState.query.isBlank() &&
+                    !uiState.availableOnly &&
+                    uiState.featured.isNotEmpty()
+                if (showFeatured) {
+                    item(key = "featured_header") {
+                        SectionHeader(
+                            title = "Рекомендуем",
+                            subtitle = "Выбор путешественников GoTravel"
+                        )
                     }
-                }
-
-                paging.error != null && paging.items.isEmpty() -> item {
-                    Box(
-                        modifier = Modifier.fillParentMaxHeight(0.7f),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        ErrorState(message = paging.error!!, onRetry = viewModel::retry)
+                    item(key = "featured_row") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(
+                                items = uiState.featured,
+                                key = { "featured_${it.id ?: it.hashCode()}" }
+                            ) { tour ->
+                                FeaturedTourCard(
+                                    tour = tour,
+                                    onClick = { tour.id?.let(onOpenTour) }
+                                )
+                            }
+                        }
                     }
-                }
-
-                paging.isEmpty -> item {
-                    Box(
-                        modifier = Modifier.fillParentMaxHeight(0.7f),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        EmptyState(
-                            title = "Туров нет",
-                            subtitle = "Попробуйте изменить запрос"
+                    item(key = "all_header") {
+                        Text(
+                            text = "Все туры",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.padding(
+                                start = 20.dp,
+                                end = 20.dp,
+                                top = 10.dp,
+                                bottom = 2.dp
+                            )
                         )
                     }
                 }
-
-                else -> {
-                    items(paging.items) { tour ->
-                        TourCard(
-                            tour = tour,
-                            onClick = { tour.id?.let(onOpenTour) },
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        )
+                when {
+                    paging.isLoading && paging.items.isEmpty() -> {
+                        items(6) {
+                            ShimmerCard(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                imageSize = 104
+                            )
+                        }
                     }
-                    item {
-                        LoadMoreFooter(
-                            isLoading = paging.isLoading,
-                            isEndReached = paging.isEndReached,
-                            onLoadMore = viewModel::loadMore
-                        )
+
+                    paging.error != null && paging.items.isEmpty() -> item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fillParentMaxHeight(0.75f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            ErrorState(message = paging.error!!, onRetry = viewModel::retry)
+                        }
+                    }
+
+                    paging.isEmpty -> item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fillParentMaxHeight(0.75f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            EmptyState(
+                                title = "Туров нет",
+                                subtitle = if (city.isNullOrBlank()) {
+                                    "Попробуйте изменить запрос"
+                                } else {
+                                    "В этом направлении пока нет туров — попробуйте другой город"
+                                }
+                            )
+                        }
+                    }
+
+                    else -> {
+                        items(
+                            items = paging.items,
+                            key = { it.id ?: it.hashCode().toString() }
+                        ) { tour ->
+                            TourCard(
+                                tour = tour,
+                                onClick = { tour.id?.let(onOpenTour) },
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                        }
+                        item {
+                            LoadMoreFooter(
+                                isLoading = paging.isLoading,
+                                isEndReached = paging.isEndReached,
+                                onLoadMore = viewModel::loadMore
+                            )
+                        }
                     }
                 }
             }

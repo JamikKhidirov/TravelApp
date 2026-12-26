@@ -13,13 +13,14 @@ data class UserDto(
     @SerializedName("email_verified") val emailVerified: Boolean? = null,
     @SerializedName("phone_verified") val phoneVerified: Boolean? = null,
     @SerializedName("two_factor_enabled") val twoFactorEnabled: Boolean? = null,
-    /** Статус аккаунта (active/banned), а не присутствие. */
+    @SerializedName("status", alternate = ["account_status"])
     val status: String? = null,
+    @SerializedName("last_seen_at", alternate = ["last_seen", "lastSeen", "lastSeenAt"])
+    val lastSeenAt: String? = null,
+    @SerializedName("online", alternate = ["is_online", "isOnline"])
+    val isOnline: Boolean? = null,
     val role: String? = null,
     val bio: String? = null,
-    /** Присутствие: `online` и `last_seen_at` (null, пока пользователь онлайн). */
-    val online: Boolean? = null,
-    @SerializedName("last_seen_at") val lastSeenAt: String? = null,
     @SerializedName("created_at") val createdAt: String? = null
 )
 

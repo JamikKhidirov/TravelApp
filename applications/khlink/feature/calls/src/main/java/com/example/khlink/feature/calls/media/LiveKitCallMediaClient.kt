@@ -7,6 +7,7 @@ import com.example.khlink.feature.calls.CallMediaConnection
 import com.example.khlink.feature.calls.CallMediaParticipant
 import com.example.khlink.feature.calls.CallMediaState
 import com.example.khlink.feature.calls.CallVideoTrack
+import com.example.khlink.feature.calls.normalizeLiveKitUrl
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.livekit.android.LiveKit
 import io.livekit.android.events.RoomEvent
@@ -58,7 +59,7 @@ class LiveKitCallMediaClient @Inject constructor(
 
         try {
             lkRoom.connect(
-                url = url,
+                url = normalizeLiveKitUrl(url),
                 token = token,
                 options = io.livekit.android.ConnectOptions(
                     audio = true,

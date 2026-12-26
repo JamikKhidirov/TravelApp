@@ -49,6 +49,24 @@ class UserDirectory @Inject constructor() {
         }
     }
 
+    fun setLastSeen(id: String, lastSeen: String?) {
+        if (id.isBlank() || lastSeen.isNullOrBlank()) return
+        users.compute(id) { _, old ->
+            (old ?: User(id = id)).copy(lastSeen = lastSeen)
+        }
+    }
+
+    fun setPresence(id: String, online: Boolean, lastSeen: String? = null) {
+        if (id.isBlank()) return
+        users.compute(id) { _, old ->
+            val base = old ?: User(id = id)
+            base.copy(
+                isOnline = online,
+                lastSeen = lastSeen?.takeIf { it.isNotBlank() } ?: base.lastSeen
+            )
+        }
+    }
+
     fun putChatParticipants(chatId: String, participantIds: List<String>) {
         if (chatId.isBlank()) return
         chatParticipants[chatId] = participantIds.filter { it.isNotBlank() }.distinct()

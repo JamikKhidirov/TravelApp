@@ -50,8 +50,8 @@ import javax.inject.Singleton
  *
  * Контракт backend:
  *  - конверт `{success, data, error, meta}`;
- *  - `PublicUser` содержит bio/online/last_seen_at (статус аккаунта != присутствие);
- *  - `PublicChat.participants` — массив UUID, `members` — подробные участники (username/display_name/role);
+ *  - `PublicUser` без bio/online/last_seen (статус аккаунта != присутствие);
+ *  - `PublicChat.participants` — массив UUID;
  *  - `PublicMessage` c reply_to_id/reply_preview/reactions/pinned/edited_at/...;
  *  - контакты и запросы — прямые массивы `[]PublicUser`;
  *  - относительные ссылки на медиа/аватары достраиваются до [KhLinkConfig.baseUrl].
@@ -88,6 +88,7 @@ class KhLinkMapper @Inject constructor(
         val id = dto.id ?: fallbackId ?: dto.username ?: return null
         val username = dto.username.orEmpty()
         val display = dto.displayName.orEmpty().ifBlank { username }
+        val known = directory.get(id)
         val fresh = User(
             id = id,
             username = username,
@@ -97,9 +98,10 @@ class KhLinkMapper @Inject constructor(
             phone = dto.phone,
             bio = dto.bio,
             status = dto.status,
-            // `status` в PublicUser — статус аккаунта (active/banned), присутствие — в `online`.
-            isOnline = dto.online ?: false,
-            lastSeen = dto.lastSeenAt,
+            // `status` в PublicUser — статус аккаунта (active/banned), а не онлайн.
+            // Присутствие приходит из presence-событий/GET /user/presence и кэшируется в directory.
+            isOnline = dto.isOnline ?: known?.isOnline ?: false,
+            lastSeen = dto.lastSeenAt?.takeIf { it.isNotBlank() } ?: known?.lastSeen,
             role = dto.role,
             emailVerified = dto.emailVerified ?: false,
             phoneVerified = dto.phoneVerified ?: false,
@@ -220,9 +222,8 @@ class KhLinkMapper @Inject constructor(
             val obj = item.asObjectOrNull() ?: return@mapNotNull null
             val memberId = obj.stringAny("user_id", "id", "uuid")
             val dto = runCatching { gson.fromJson(obj, UserDto::class.java) }.getOrNull()
-            when {
-                dto != null -> user(dto, fallbackId = memberId)
-                memberId != null -> directory.resolve(memberId)
+            if (dto != null) {
+                user(dto, fallbackId = memberId)
             }
             memberId ?: dto?.id
         }.filter { it.isNotBlank() }.distinct()

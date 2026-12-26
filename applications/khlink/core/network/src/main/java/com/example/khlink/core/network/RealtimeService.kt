@@ -133,6 +133,16 @@ class KhLinkRealtimeService @Inject constructor(
 
             else -> body.stringAny("call_id")
         }
+        val presenceNested = body.objectAny("user", "presence", "data")
+        val statusText = (body.stringAny("status", "presence", "state")
+            ?: presenceNested?.stringAny("status", "presence", "state"))?.lowercase()
+        val online = body.boolAny("online", "is_online")
+            ?: presenceNested?.boolAny("online", "is_online")
+            ?: when (statusText) {
+                "online" -> true
+                "offline" -> false
+                else -> null
+            }
         _events.tryEmit(
             RealtimeEvent(
                 type = type,
@@ -140,7 +150,8 @@ class KhLinkRealtimeService @Inject constructor(
                 payload = body.toString(),
                 userId = userId,
                 messageId = messageId,
-                callId = callId
+                callId = callId,
+                online = online
             )
         )
     }

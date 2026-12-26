@@ -126,6 +126,7 @@ fun ProfileScreen(
                 username = state.displayUsername,
                 email = state.email,
                 avatarUrl = state.displayAvatar,
+                presenceText = state.presenceText,
                 onlineVisible = state.settings.onlineVisible,
                 onEdit = viewModel::openEdit,
                 onRefresh = viewModel::refresh
@@ -343,6 +344,7 @@ private fun ProfileHeader(
     username: String,
     email: String,
     avatarUrl: String?,
+    presenceText: String,
     onlineVisible: Boolean,
     onEdit: () -> Unit,
     onRefresh: () -> Unit
@@ -441,10 +443,19 @@ private fun ProfileHeader(
                 )
             }
 
+            Spacer(Modifier.height(6.dp))
+
+            Text(
+                text = presenceText,
+                color = Color.White.copy(alpha = 0.86f),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+
             Spacer(Modifier.height(14.dp))
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ProfilePill(text = if (onlineVisible) "Онлайн" else "Скрыт")
+                ProfilePill(text = if (onlineVisible) "Онлайн виден" else "Онлайн скрыт")
                 ProfilePill(text = "Аккаунт khLink")
             }
         }

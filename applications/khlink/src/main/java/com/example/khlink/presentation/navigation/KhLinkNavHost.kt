@@ -23,6 +23,7 @@ import com.example.khlink.core.network.KhLinkConfig
 import com.example.khlink.feature.auth.AuthScreen
 import com.example.khlink.feature.calls.CallScreen
 import com.example.khlink.feature.chat.ChatScreen
+import com.example.khlink.feature.profile.UserProfileScreen
 import com.example.khlink.feature.splash.SplashScreen
 import com.example.khlink.notifications.NotificationEntryPoint
 import com.example.khlink.notifications.NotificationTarget
@@ -169,6 +170,9 @@ fun KhLinkNavHost() {
                         launchSingleTop = true
                     }
                 },
+                onOpenProfile = { userId ->
+                    navController.navigate(KhLinkRoutes.userProfile(userId))
+                },
                 onLoggedOut = {
                     navController.navigate(KhLinkRoutes.AUTH) {
                         popUpTo(KhLinkRoutes.MAIN) { inclusive = true }
@@ -205,7 +209,21 @@ fun KhLinkNavHost() {
                     ) {
                         launchSingleTop = true
                     }
+                },
+                onOpenProfile = { userId ->
+                    navController.navigate(KhLinkRoutes.userProfile(userId))
                 }
+            )
+        }
+
+        composable(
+            route = KhLinkRoutes.USER_PROFILE_PATTERN,
+            arguments = listOf(
+                navArgument("userId") { type = NavType.StringType }
+            )
+        ) {
+            UserProfileScreen(
+                onBack = { navController.popBackStack() }
             )
         }
 

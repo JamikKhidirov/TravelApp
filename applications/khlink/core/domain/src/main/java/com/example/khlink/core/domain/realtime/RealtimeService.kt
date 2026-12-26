@@ -18,7 +18,9 @@ data class RealtimeEvent(
     val payload: String? = null,
     val userId: String? = null,
     val messageId: String? = null,
-    val callId: String? = null
+    val callId: String? = null,
+    /** Онлайн-флаг из presence/user.status/активности (null — не присутствие). */
+    val online: Boolean? = null
 )
 
 interface RealtimeService {

@@ -52,6 +52,7 @@ fun MainScreen(
     serverUrl: String,
     onOpenChat: (Chat) -> Unit,
     onOpenCall: (CallLaunch) -> Unit = {},
+    onOpenProfile: (String) -> Unit = {},
     onLoggedOut: () -> Unit
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(TAB_CHATS) }
@@ -112,7 +113,8 @@ fun MainScreen(
         ) { tab ->
             when (tab) {
                 TAB_CONTACTS -> ContactsScreen(
-                    onOpenChat = onOpenChat
+                    onOpenChat = onOpenChat,
+                    onOpenProfile = onOpenProfile
                 )
 
                 TAB_CALLS -> CallsScreen(onOpenCall = onOpenCall)

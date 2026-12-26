@@ -3,6 +3,7 @@ package com.example.khlink.core.data.repository
 import com.example.khlink.core.common.KhResult
 import com.example.khlink.core.data.directory.UserDirectory
 import com.example.khlink.core.data.mapper.KhLinkMapper
+import com.example.khlink.core.data.remote.api.ContactApi
 import com.example.khlink.core.data.remote.api.UserApi
 import com.example.khlink.core.data.remote.dto.BlockRequest
 import com.example.khlink.core.data.remote.dto.StatusRequest
@@ -21,6 +22,7 @@ import javax.inject.Singleton
 @Singleton
 class UserRepositoryImpl @Inject constructor(
     private val userApi: UserApi,
+    private val contactApi: ContactApi,
     private val executor: ApiExecutor,
     private val mapper: KhLinkMapper,
     private val sessionStore: SessionStore,
@@ -33,6 +35,54 @@ class UserRepositoryImpl @Inject constructor(
             transform = { data -> mapper.user(data) }
         )
     )
+
+    /**
+     * Отдельного `GET /users/{id}` нет: пробуем контакт, поиск по известному username,
+     * список контактов, затем отдаём кэш из [UserDirectory] (хотя бы id).
+     */
+    override suspend fun user(userId: String): KhResult<User> {
+        val id = userId.trim()
+        if (id.isBlank()) return KhResult.Failure("Не удалось определить пользователя")
+        if (id == sessionStore.currentUserId.value) return profile()
+
+        val cached = directory.get(id)
+        val contactResult = executor.call(
+            block = { contactApi.contact(id) },
+            transform = { data -> mapper.contact(data)?.user }
+        )
+        if (contactResult is KhResult.Success) {
+            return KhResult.Success(contactResult.data)
+        }
+
+        var resolved: User? = null
+        val username = sequenceOf(cached?.username, cached?.displayName)
+            .mapNotNull { it?.trim()?.takeIf { value -> value.isNotBlank() } }
+            .firstOrNull { value -> !value.contains(' ') }
+        if (username != null) {
+            val searchResult = executor.call(
+                block = { userApi.search(username) },
+                transform = { data ->
+                    mapper.users(data).firstOrNull { it.id == id }
+                }
+            )
+            if (searchResult is KhResult.Success) resolved = searchResult.data
+        }
+
+        if (resolved == null) {
+            val contactsResult = executor.call(
+                block = { contactApi.contacts() },
+                transform = { data ->
+                    mapper.contacts(data).map { it.user }.firstOrNull { it.id == id }
+                }
+            )
+            if (contactsResult is KhResult.Success) resolved = contactsResult.data
+        }
+
+        val user = resolved ?: cached ?: User(id = id)
+        val withPresence = withPresence(listOf(user)).firstOrNull() ?: user
+        directory.put(withPresence)
+        return KhResult.Success(withPresence)
+    }
 
     override suspend fun updateProfile(
         displayName: String?,

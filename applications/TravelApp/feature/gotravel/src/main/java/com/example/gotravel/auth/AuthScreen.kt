@@ -1,16 +1,15 @@
 package com.example.gotravel.auth
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -18,12 +17,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,23 +29,25 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.gotravel.common.GotravelPrimaryButton
+import com.example.gotravel.common.GotravelTextField
 import com.example.gotravel.common.GotravelTopBar
-import com.example.uikit.uicomponents.buttons.MainButton
 
 /**
- * Вход / Регистрация в одном экране.
+ * Вход и регистрация в одном экране, плюс второй шаг для MFA-кода.
  * После успеха токен уже сохранён — возвращаемся на предыдущий экран.
  */
 @Composable
@@ -57,19 +57,19 @@ fun AuthScreen(
     viewModel: AuthViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var passwordVisible by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(uiState.isSuccess) {
         if (uiState.isSuccess) onAuthorized()
     }
 
     Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+        modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             GotravelTopBar(
                 title = when {
-                    uiState.mfaRequired -> "Двухфакторная аутентификация"
+                    uiState.mfaRequired -> "Подтверждение входа"
                     uiState.mode == AuthMode.LOGIN -> "Вход"
                     else -> "Регистрация"
                 },
@@ -77,119 +77,135 @@ fun AuthScreen(
             )
         }
     ) { padding ->
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
                 .imePadding()
-                .padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 20.dp)
         ) {
-            AuthHeroCard(isLogin = uiState.mode == AuthMode.LOGIN)
+            AuthHero(isLogin = uiState.mode == AuthMode.LOGIN, mfaRequired = uiState.mfaRequired)
 
             if (uiState.mfaRequired) {
-                Text(
-                    text = "На аккаунте включена двухфакторная аутентификация. " +
-                        "Введите 6-значный код из приложения-аутентификатора.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = "На аккаунте включена двухфакторная аутентификация. " +
+                            "Введите 6-значный код из приложения-аутентификатора.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
 
-                OutlinedTextField(
+                GotravelTextField(
                     value = uiState.mfaCode,
                     onValueChange = viewModel::onMfaCodeChange,
-                    label = { Text("Код подтверждения") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    label = "Код подтверждения",
+                    placeholder = "6 цифр",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp)
                 )
 
                 TextButton(
                     onClick = viewModel::cancelMfa,
-                    enabled = !uiState.isLoading
+                    enabled = !uiState.isLoading,
+                    modifier = Modifier.padding(top = 4.dp)
                 ) {
-                    Text("Назад ко входу")
+                    Text(
+                        text = "Назад ко входу",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                AuthModeSwitcher(
+                    mode = uiState.mode,
+                    onModeChange = viewModel::onModeChange
+                )
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    FilterChip(
-                        selected = uiState.mode == AuthMode.LOGIN,
-                        onClick = { viewModel.onModeChange(AuthMode.LOGIN) },
-                        label = { Text("Вход") },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
+                    GotravelTextField(
+                        value = uiState.email,
+                        onValueChange = viewModel::onEmailChange,
+                        label = "Email",
+                        placeholder = "name@example.com",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    GotravelTextField(
+                        value = uiState.password,
+                        onValueChange = viewModel::onPasswordChange,
+                        label = "Пароль",
+                        placeholder = "Минимум 6 символов",
+                        visualTransformation = if (passwordVisible) {
+                            VisualTransformation.None
+                        } else {
+                            PasswordVisualTransformation()
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        trailingIcon = {
+                            IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                Icon(
+                                    imageVector = if (passwordVisible) {
+                                        Icons.Outlined.VisibilityOff
+                                    } else {
+                                        Icons.Outlined.Visibility
+                                    },
+                                    contentDescription = if (passwordVisible) {
+                                        "Скрыть пароль"
+                                    } else {
+                                        "Показать пароль"
+                                    }
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    if (uiState.mode == AuthMode.REGISTER) {
+                        GotravelTextField(
+                            value = uiState.firstName,
+                            onValueChange = viewModel::onFirstNameChange,
+                            label = "Имя",
+                            modifier = Modifier.fillMaxWidth()
                         )
-                    )
-                    FilterChip(
-                        selected = uiState.mode == AuthMode.REGISTER,
-                        onClick = { viewModel.onModeChange(AuthMode.REGISTER) },
-                        label = { Text("Регистрация") },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
+                        GotravelTextField(
+                            value = uiState.lastName,
+                            onValueChange = viewModel::onLastNameChange,
+                            label = "Фамилия",
+                            modifier = Modifier.fillMaxWidth()
                         )
-                    )
-                }
-
-                OutlinedTextField(
-                    value = uiState.email,
-                    onValueChange = viewModel::onEmailChange,
-                    label = { Text("Email") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = uiState.password,
-                    onValueChange = viewModel::onPasswordChange,
-                    label = { Text("Пароль (минимум 6 символов)") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                if (uiState.mode == AuthMode.REGISTER) {
-                    OutlinedTextField(
-                        value = uiState.firstName,
-                        onValueChange = viewModel::onFirstNameChange,
-                        label = { Text("Имя") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = uiState.lastName,
-                        onValueChange = viewModel::onLastNameChange,
-                        label = { Text("Фамилия") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = uiState.phone,
-                        onValueChange = viewModel::onPhoneChange,
-                        label = { Text("Телефон (необязательно)") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                        GotravelTextField(
+                            value = uiState.phone,
+                            onValueChange = viewModel::onPhoneChange,
+                            label = "Телефон (необязательно)",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
 
             if (uiState.error != null) {
                 Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 14.dp),
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.errorContainer
                 ) {
@@ -197,93 +213,155 @@ fun AuthScreen(
                         text = uiState.error!!,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(12.dp)
+                        modifier = Modifier.padding(14.dp)
                     )
                 }
             }
 
-            Box(modifier = Modifier.fillMaxWidth()) {
-                MainButton(
-                    textButton = when {
-                        uiState.mfaRequired -> "Подтвердить код"
-                        uiState.mode == AuthMode.LOGIN -> "Войти"
-                        else -> "Создать аккаунт"
-                    },
-                    onClickButton = viewModel::submit,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
-                )
-            }
-
-            if (uiState.isLoading) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 8.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CircularProgressIndicator(strokeWidth = 2.dp)
-                }
-            }
+            GotravelPrimaryButton(
+                text = when {
+                    uiState.isLoading -> "Подождите…"
+                    uiState.mfaRequired -> "Подтвердить код"
+                    uiState.mode == AuthMode.LOGIN -> "Войти"
+                    else -> "Создать аккаунт"
+                },
+                onClick = viewModel::submit,
+                loading = uiState.isLoading,
+                enabled = !uiState.isLoading,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 20.dp)
+            )
 
             Text(
                 text = "Пароль хранится только на сервере GoTravel. " +
-                    "Access-токен сохраняется на устройстве и подставляется в запросы.",
+                    "Токен доступа сохраняется на устройстве и подставляется в запросы.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp, bottom = 28.dp)
+                modifier = Modifier.padding(top = 14.dp, bottom = 28.dp)
             )
         }
     }
 }
 
 @Composable
-private fun AuthHeroCard(isLogin: Boolean) {
-    Box(
+private fun AuthHero(
+    isLogin: Boolean,
+    mfaRequired: Boolean
+) {
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 8.dp)
-            .clip(RoundedCornerShape(26.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(Color(0xFF0F8F8B), Color(0xFF3B6FE0))
-                )
-            )
-            .padding(20.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color.White.copy(alpha = 0.18f))
-                    .padding(12.dp)
+        Box(
+            modifier = Modifier
+                .padding(top = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                modifier = Modifier.size(54.dp),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primary
             ) {
-                Icon(
-                    imageVector = if (isLogin) Icons.Default.Lock else Icons.Default.PersonAdd,
-                    contentDescription = null,
-                    tint = Color.White
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (isLogin || mfaRequired) {
+                            Icons.Filled.Lock
+                        } else {
+                            Icons.Filled.PersonAdd
+                        },
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
             }
-            Spacer(Modifier.height(0.dp))
-            Column(modifier = Modifier.padding(start = 14.dp)) {
-                Text(
-                    text = if (isLogin) "С возвращением!" else "Добро пожаловать!",
-                    color = Color.White,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                Text(
-                    text = if (isLogin) {
-                        "Войдите, чтобы бронировать туры и смотреть заказы"
-                    } else {
-                        "Создайте аккаунт — это займёт меньше минуты"
-                    },
-                    color = Color.White.copy(alpha = 0.85f),
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
+        }
+
+        Text(
+            text = when {
+                mfaRequired -> "Двухфакторная защита"
+                isLogin -> "С возвращением!"
+                else -> "Добро пожаловать в GoTravel!"
+            },
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(top = 14.dp)
+        )
+        Text(
+            text = when {
+                mfaRequired -> "Остался один шаг для входа в аккаунт"
+                isLogin -> "Войдите, чтобы бронировать туры, пополнять корзину и видеть заказы"
+                else -> "Создайте аккаунт — это займёт меньше минуты"
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun AuthModeSwitcher(
+    mode: AuthMode,
+    onModeChange: (AuthMode) -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 20.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            modifier = Modifier.padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            AuthSwitcherTab(
+                text = "Вход",
+                selected = mode == AuthMode.LOGIN,
+                onClick = { onModeChange(AuthMode.LOGIN) },
+                modifier = Modifier.weight(1f)
+            )
+            AuthSwitcherTab(
+                text = "Регистрация",
+                selected = mode == AuthMode.REGISTER,
+                onClick = { onModeChange(AuthMode.REGISTER) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun AuthSwitcherTab(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+        contentColor = if (selected) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        }
+    ) {
+        Box(
+            modifier = Modifier.padding(vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
         }
     }
 }

@@ -31,6 +31,30 @@ sealed interface ChatIntent {
     data class TogglePin(val message: Message) : ChatIntent
     data class StartCall(val video: Boolean) : ChatIntent
     data object DismissError : ChatIntent
+
+    data object StartVoiceRecording : ChatIntent
+    data object StopVoiceRecording : ChatIntent
+    data object CancelVoiceRecording : ChatIntent
+    data class ToggleVoicePlayback(val message: Message) : ChatIntent
+    data class SeekVoicePlayback(val message: Message, val fraction: Float) : ChatIntent
+    data object StopVoicePlayback : ChatIntent
+}
+
+/** Метаданные одного голосового сообщения для отрисовки волны и длительности. */
+data class VoiceMetadataUi(
+    val durationMs: Int = 0,
+    val amplitudes: List<Float> = emptyList()
+)
+
+/** Состояние воспроизведения голосового сообщения в UI. */
+data class VoicePlaybackUi(
+    val messageId: String? = null,
+    val isPreparing: Boolean = false,
+    val isPlaying: Boolean = false,
+    val positionMs: Int = 0,
+    val durationMs: Int = 0
+) {
+    fun isFor(messageId: String): Boolean = this.messageId == messageId
 }
 
 /** Одноразовые эффекты экрана чата (тосты, навигация в звонок). */

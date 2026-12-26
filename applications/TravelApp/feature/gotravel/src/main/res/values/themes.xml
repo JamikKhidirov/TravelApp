@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- Базовая тема мини-приложения GoTravel: светлый фон, без ActionBar. -->
+    <style name="Theme.Gotravel" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/gotravel_window_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+
+    <!-- Splash-экран запуска: синий фон и белый знак GoTravel. -->
+    <style name="Theme.Gotravel.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/gotravel_splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_gotravel_splash_icon</item>
+        <item name="windowSplashScreenAnimationDuration">300</item>
+        <item name="postSplashScreenTheme">@style/Theme.Gotravel</item>
+    </style>
+
+</resources>

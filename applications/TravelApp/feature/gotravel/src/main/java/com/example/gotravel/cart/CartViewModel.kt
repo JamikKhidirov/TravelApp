@@ -77,6 +77,20 @@ class CartViewModel @Inject constructor(
     /** Перезагрузка при возврате на экран (например, после добавления тура). */
     fun refresh() = load()
 
+    /**
+     * Вызывается при возврате на экран: подхватывает вход/выход и
+     * перечитывает корзину, если она уже успела загрузиться.
+     */
+    fun syncAuth() {
+        val state = _uiState.value
+        val authorized = repository.isAuthorized
+        if (authorized != state.isAuthorized) {
+            load()
+        } else if (authorized && !state.isLoading) {
+            load()
+        }
+    }
+
     private fun load() {
         _uiState.update { it.copy(isLoading = true, error = null, isAuthorized = repository.isAuthorized) }
         if (!repository.isAuthorized) {
