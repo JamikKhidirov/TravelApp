@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -39,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -58,6 +60,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.gotravel.common.ErrorState
 import com.example.gotravel.common.GotravelAccents
+import com.example.gotravel.common.GotravelHideBarsOnScroll
 import com.example.gotravel.common.GotravelListSkeleton
 import com.example.gotravel.common.GotravelOutlineButton
 import com.example.gotravel.common.GotravelPrimaryButton
@@ -92,6 +95,14 @@ fun SecurityScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.syncAuth() }
 
+    val listState = rememberLazyListState()
+    listState.GotravelHideBarsOnScroll()
+    val collapsed by remember(listState) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 24
+        }
+    }
+
     LaunchedEffect(uiState.loggedOut) {
         if (uiState.loggedOut) onLoggedOut()
     }
@@ -106,7 +117,14 @@ fun SecurityScreen(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { GotravelTopBar(title = "Профиль", onBack = onBack) },
+        topBar = {
+            GotravelTopBar(
+                title = "Профиль",
+                subtitle = "Личные данные и безопасность",
+                collapsed = collapsed,
+                onBack = onBack
+            )
+        },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
         Box(
@@ -125,6 +143,7 @@ fun SecurityScreen(
                 )
 
                 else -> LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)

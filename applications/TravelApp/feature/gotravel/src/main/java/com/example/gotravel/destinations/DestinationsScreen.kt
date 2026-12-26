@@ -1,5 +1,6 @@
 package com.example.gotravel.destinations
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,12 +12,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -24,6 +29,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.gotravel.common.EmptyState
 import com.example.gotravel.common.ErrorState
+import com.example.gotravel.common.GotravelFilterChip
+import com.example.gotravel.common.GotravelHideBarsOnScroll
 import com.example.gotravel.common.GotravelSearchField
 import com.example.gotravel.common.GotravelTopBar
 import com.example.gotravel.common.GotravelTonalButton
@@ -31,22 +38,37 @@ import com.example.gotravel.common.ShimmerCard
 import com.example.gotravel.components.DestinationCard
 
 /**
- * Направления (города и страны): поиск закреплён над списком,
- * тап по карточке открывает туры этого города.
+ * Направления (города и страны): поиск и фильтр по странам закреплены над
+ * списком, тап по карточке открывает детальную страницу направления.
  */
 @Composable
 fun DestinationsScreen(
     onBack: () -> Unit,
-    onOpenTours: (destinationId: String?, city: String?) -> Unit,
+    onOpenDestination: (destinationId: String, city: String?) -> Unit,
     viewModel: DestinationsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val paging = uiState.paging
 
+    val listState = rememberLazyListState()
+    listState.GotravelHideBarsOnScroll()
+    val collapsed by remember(listState) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 24
+        }
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { GotravelTopBar(title = "Направления", onBack = onBack) }
+        topBar = {
+            GotravelTopBar(
+                title = "Направления",
+                subtitle = "Города и страны для путешествий",
+                collapsed = collapsed,
+                onBack = onBack
+            )
+        }
     ) { padding ->
         Column(
             modifier = Modifier
@@ -64,6 +86,32 @@ fun DestinationsScreen(
                     placeholder = "Город или страна",
                     onSearch = viewModel::search
                 )
+                if (uiState.countries.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        GotravelFilterChip(
+                            text = "Все страны",
+                            selected = uiState.selectedCountry == null,
+                            onClick = { viewModel.selectCountry(null) }
+                        )
+                        uiState.countries.forEach { country ->
+                            GotravelFilterChip(
+                                text = country,
+                                selected = uiState.selectedCountry == country,
+                                onClick = {
+                                    viewModel.selectCountry(
+                                        if (uiState.selectedCountry == country) null else country
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
                 if (uiState.total != null) {
                     Text(
                         text = "Найдено: ${uiState.total}",
@@ -75,6 +123,7 @@ fun DestinationsScreen(
             }
 
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
@@ -121,10 +170,12 @@ fun DestinationsScreen(
                             DestinationCard(
                                 destination = destination,
                                 onClick = {
-                                    onOpenTours(
-                                        destination.id,
-                                        destination.city ?: destination.name
-                                    )
+                                    destination.id?.let { id ->
+                                        onOpenDestination(
+                                            id,
+                                            destination.city ?: destination.name
+                                        )
+                                    }
                                 },
                                 modifier = Modifier.padding(horizontal = 16.dp)
                             )

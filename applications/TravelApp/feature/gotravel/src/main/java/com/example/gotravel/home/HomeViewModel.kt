@@ -6,6 +6,7 @@ import com.example.gotravel.data.GotravelRepository
 import com.example.network.gotravel.dto.DestinationDto
 import com.example.network.gotravel.dto.TicketDto
 import com.example.network.gotravel.dto.TourDto
+import com.example.network.gotravel.dto.VoucherDto
 import com.example.network.gotravel.result.GotravelPage
 import com.example.network.gotravel.result.GotravelResult
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -20,7 +21,13 @@ import javax.inject.Inject
 data class HomeUiState(
     val isLoading: Boolean = true,
     val destinations: List<DestinationDto> = emptyList(),
+    /** Топ направлений по рейтингу (/destinations/top). */
+    val topDestinations: List<DestinationDto> = emptyList(),
     val tours: List<TourDto> = emptyList(),
+    /** Рекомендуемые туры (/tours/featured). */
+    val featuredTours: List<TourDto> = emptyList(),
+    /** Готовые предложения (/vouchers). */
+    val vouchers: List<VoucherDto> = emptyList(),
     val tickets: List<TicketDto> = emptyList(),
     val error: String? = null,
     val isAuthorized: Boolean = false
@@ -29,8 +36,13 @@ data class HomeUiState(
 /**
  * Главная лента GoTravel.
  *
- * Грузим три публичных раздела параллельно: направления, туры и билеты.
- * Если один раздел упал — остальные всё равно показываем, а ошибку
+ * Грузим публичные витрины параллельно:
+ *  - направления (/destinations) и топ направлений (/destinations/top);
+ *  - туры (/tours) и рекомендуемые туры (/tours/featured);
+ *  - готовые предложения (/vouchers);
+ *  - билеты (/tickets).
+ *
+ * Если одна витрина упала — остальные всё равно показываем, а ошибку
  * выводим отдельной плашкой.
  */
 @HiltViewModel
@@ -65,22 +77,36 @@ class HomeViewModel @Inject constructor(
 
             coroutineScope {
                 val destinationsDeferred = async { repository.getDestinations(page = 1) }
+                val topDestinationsDeferred = async { repository.getTopDestinations(limit = 10) }
                 val toursDeferred = async { repository.getTours(page = 1) }
+                val featuredToursDeferred = async { repository.getFeaturedTours(limit = 8) }
+                val vouchersDeferred = async { repository.getVouchers(page = 1, pageSize = 6) }
                 val ticketsDeferred = async { repository.getTickets(page = 1) }
 
                 val destinationsResult = destinationsDeferred.await()
+                val topDestinationsResult = topDestinationsDeferred.await()
                 val toursResult = toursDeferred.await()
+                val featuredToursResult = featuredToursDeferred.await()
+                val vouchersResult = vouchersDeferred.await()
                 val ticketsResult = ticketsDeferred.await()
 
-                val error = listOf(destinationsResult, toursResult, ticketsResult)
-                    .mapNotNull { (it as? GotravelResult.Failure)?.message }
+                val error = listOf(
+                    destinationsResult,
+                    toursResult,
+                    ticketsResult
+                ).mapNotNull { (it as? GotravelResult.Failure)?.message }
                     .firstOrNull()
 
                 _uiState.update { state ->
                     state.copy(
                         isLoading = false,
                         destinations = destinationsResult.itemsOrEmpty().take(10),
+                        topDestinations = topDestinationsResult.dataOrNull().orEmpty().take(10),
                         tours = toursResult.itemsOrEmpty().take(6),
+                        featuredTours = featuredToursResult.dataOrNull().orEmpty().take(8),
+                        vouchers = vouchersResult.itemsOrEmpty()
+                            .filter { it.isActive != false }
+                            .take(6),
                         tickets = ticketsResult.itemsOrEmpty().take(8),
                         error = error,
                         isAuthorized = repository.isAuthorized
@@ -89,6 +115,11 @@ class HomeViewModel @Inject constructor(
             }
         }
     }
+}
+
+private fun <T> GotravelResult<T>.dataOrNull(): T? = when (this) {
+    is GotravelResult.Success -> data
+    is GotravelResult.Failure -> null
 }
 
 private fun <T> GotravelResult<GotravelPage<T>>.itemsOrEmpty(): List<T> = when (this) {

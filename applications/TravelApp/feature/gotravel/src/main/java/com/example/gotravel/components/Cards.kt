@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.gotravel.common.GotravelAccents
 import com.example.gotravel.common.GotravelOutlineButton
+import com.example.gotravel.common.GotravelPrimaryButton
 import com.example.gotravel.common.GotravelTag
 import com.example.gotravel.common.IconTile
 import com.example.gotravel.common.asDate
@@ -259,11 +260,21 @@ fun TourCard(
 @Composable
 fun TicketCard(
     ticket: TicketDto,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val accent = ticketAccent(ticket.type)
+    val interaction = remember { MutableInteractionSource() }
+    val scale = rememberPressScale(interaction, pressedScale = 0.985f)
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        onClick = onClick,
+        interactionSource = interaction,
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -400,7 +411,9 @@ fun OrderCard(
     order: OrderDto,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
-    isCancelling: Boolean = false
+    isCancelling: Boolean = false,
+    onPay: () -> Unit = {},
+    isPaying: Boolean = false
 ) {
     val statusAccent = orderStatusAccent(order.status)
     Surface(
@@ -461,15 +474,22 @@ fun OrderCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 12.dp),
-                    horizontalArrangement = Arrangement.End
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     GotravelOutlineButton(
-                        text = if (isCancelling) "Отменяем…" else "Отменить заказ",
+                        text = if (isCancelling) "Отменяем…" else "Отменить",
                         onClick = onCancel,
-                        enabled = !isCancelling,
+                        enabled = !isCancelling && !isPaying,
                         loading = isCancelling,
                         contentColor = MaterialTheme.colorScheme.error,
                         borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.4f)
+                    )
+                    GotravelPrimaryButton(
+                        text = if (isPaying) "Оплачиваем…" else "Оплатить",
+                        onClick = onPay,
+                        enabled = !isCancelling && !isPaying,
+                        loading = isPaying
                     )
                 }
             }

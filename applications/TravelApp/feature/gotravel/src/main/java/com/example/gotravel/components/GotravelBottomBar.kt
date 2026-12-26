@@ -68,7 +68,7 @@ fun GotravelBottomBar(
             selectedIcon = Icons.Filled.Luggage
         ),
         BottomItem(
-            route = GotravelRoute.Tickets,
+            route = GotravelRoute.Tickets(),
             label = "Билеты",
             icon = Icons.Outlined.Flight,
             selectedIcon = Icons.Filled.Flight
@@ -185,7 +185,7 @@ private fun isSelected(current: GotravelRoute?, route: GotravelRoute): Boolean =
     when (route) {
         GotravelRoute.Home -> current is GotravelRoute.Home
         GotravelRoute.Tours -> current is GotravelRoute.Tours
-        GotravelRoute.Tickets -> current is GotravelRoute.Tickets
+        is GotravelRoute.Tickets -> current is GotravelRoute.Tickets
         GotravelRoute.Cart -> current is GotravelRoute.Cart
         GotravelRoute.Security -> current is GotravelRoute.Security
         else -> false

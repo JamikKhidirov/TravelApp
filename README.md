@@ -242,9 +242,10 @@ http://192.168.31.15:8080/
 
 ## CI/CD и Fastlane
 
-В репозитории сохранены GitHub Actions workflow (`main.yml`, `develop.yml`): сборка release/dev APK, тесты, доставка артефактов и отчётов в Telegram, разбор ошибок компиляции. Fastlane-лейн `deploy_rustore` публикует legacy-сборку в RuStore.
+В репозитории GitHub Actions workflow (`main.yml`, `develop.yml`, `gotravel.yml`, `khlink.yml`): сборка release/dev APK, тесты, доставка артефактов и отчётов в Telegram, разбор ошибок компиляции. Fastlane-лейн `deploy_rustore` публикует legacy-сборку в RuStore.
 
-> Для khLink отдельного CI-пайплайна пока нет — проверки выполняются локально командами выше.
+- `gotravel.yml` — release-сборка TravelApp с мини-приложением GoTravel, проверка лимита Telegram 50 МБ и отправка APK в чат (подробности: [`docs/CI-CD-TELEGRAM-GOTRAVEL.md`](docs/CI-CD-TELEGRAM-GOTRAVEL.md)).
+- `khlink.yml` — отдельный CI/CD khLink: release-сборка с R8 (`isMinifyEnabled`, `isShrinkResources`, правила Gson/Retrofit в `proguard-rules.pro`), только ARM-ABI (`arm64-v8a`, `armeabi-v7a`), проверка лимита 50 МБ, отправка APK и R8 `mapping.txt` в Telegram/artifacts (подробности: [`docs/CI-CD-TELEGRAM-KHLINK.md`](docs/CI-CD-TELEGRAM-KHLINK.md)).
 
 ---
 

@@ -17,6 +17,8 @@ data class OrdersUiState(
     val isAuthorized: Boolean = false,
     val paging: PagingState<OrderDto> = PagingState(),
     val cancellingId: String? = null,
+    /** Заказ, по которому сейчас проходит оплата (POST /payments → confirm → status paid). */
+    val payingId: String? = null,
     val message: String? = null
 )
 
@@ -59,8 +61,77 @@ class OrdersViewModel @Inject constructor(
         loadPage(page = paging.page, reset = false)
     }
 
+    /**
+     * Оплата ожидающего заказа:
+     * POST /payments → POST /payments/{id}/confirm → PUT /orders/{id}/status {paid}.
+     */
+    fun pay(order: OrderDto) {
+        val orderId = order.id ?: return
+        val amount = order.totalPrice ?: return
+        val state = _uiState.value
+        if (state.payingId != null || state.cancellingId != null) return
+        if (order.status != "pending") return
+
+        _uiState.update { it.copy(payingId = orderId) }
+        viewModelScope.launch {
+            when (
+                val paymentResult = repository.createPayment(
+                    orderId = orderId,
+                    amount = amount,
+                    currency = order.currency?.takeIf { it.isNotBlank() } ?: "USD"
+                )
+            ) {
+                is GotravelResult.Failure -> _uiState.update {
+                    it.copy(payingId = null, message = paymentResult.message)
+                }
+
+                is GotravelResult.Success -> {
+                    val paymentId = paymentResult.data.id
+                    if (paymentId.isNullOrBlank()) {
+                        _uiState.update {
+                            it.copy(payingId = null, message = "Платёж не создан")
+                        }
+                        return@launch
+                    }
+
+                    when (val confirmResult = repository.confirmPayment(paymentId)) {
+                        is GotravelResult.Failure -> _uiState.update {
+                            it.copy(payingId = null, message = confirmResult.message)
+                        }
+
+                        is GotravelResult.Success -> {
+                            when (
+                                val statusResult = repository.updateOrderStatus(orderId, "paid")
+                            ) {
+                                is GotravelResult.Failure -> _uiState.update {
+                                    it.copy(payingId = null, message = statusResult.message)
+                                }
+
+                                is GotravelResult.Success -> _uiState.update { current ->
+                                    current.copy(
+                                        payingId = null,
+                                        message = "Заказ оплачен",
+                                        paging = current.paging.copy(
+                                            items = current.paging.items.map { item ->
+                                                if (item.id == orderId) {
+                                                    item.copy(status = "paid")
+                                                } else {
+                                                    item
+                                                }
+                                            }
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fun cancel(orderId: String) {
-        if (_uiState.value.cancellingId != null) return
+        if (_uiState.value.cancellingId != null || _uiState.value.payingId != null) return
         _uiState.update { it.copy(cancellingId = orderId) }
 
         viewModelScope.launch {

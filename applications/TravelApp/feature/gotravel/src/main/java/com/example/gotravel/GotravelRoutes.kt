@@ -37,9 +37,30 @@ sealed interface GotravelRoute {
     @Serializable
     data class TourDetail(val tourId: String) : GotravelRoute
 
-    /** Билеты: самолёт / поезд / автобус. */
+    /**
+     * Билеты: самолёт / поезд / автобус.
+     * Можно передать готовый маршрут «Откуда → Куда» с главной.
+     */
     @Serializable
-    data object Tickets : GotravelRoute
+    data class Tickets(
+        val origin: String? = null,
+        val destination: String? = null
+    ) : GotravelRoute
+
+    /** Подробная карточка билета (GET /tickets/{id}). */
+    @Serializable
+    data class TicketDetail(val ticketId: String) : GotravelRoute
+
+    /** Подробная карточка готового предложения (GET /vouchers/{id}). */
+    @Serializable
+    data class VoucherDetail(val voucherId: String) : GotravelRoute
+
+    /** Подробная карточка направления (GET /destinations/{id}). */
+    @Serializable
+    data class DestinationDetail(
+        val destinationId: String,
+        val city: String? = null
+    ) : GotravelRoute
 
     /** Корзина и оформление заказа. */
     @Serializable

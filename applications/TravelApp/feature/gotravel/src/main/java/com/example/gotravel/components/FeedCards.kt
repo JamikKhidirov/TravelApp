@@ -1,6 +1,7 @@
 package com.example.gotravel.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.LocalOffer
 import androidx.compose.material.icons.outlined.Luggage
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.Icon
@@ -32,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -52,18 +55,22 @@ import com.example.gotravel.common.asMoney
 import com.example.gotravel.common.asShortDate
 import com.example.gotravel.common.asTime
 import com.example.gotravel.common.daysRu
+import com.example.gotravel.common.nightsRu
 import com.example.gotravel.common.pluralRu
 import com.example.gotravel.common.ticketTypeRu
 import com.example.gotravel.common.travelClassRu
 import com.example.network.gotravel.dto.DestinationDto
 import com.example.network.gotravel.dto.TicketDto
 import com.example.network.gotravel.dto.TourDto
+import com.example.network.gotravel.dto.VoucherDto
 
 /*
  * Крупные карточки для главной ленты GoTravel.
  *
- * Фото грузит Coil (SubcomposeAsyncImage): пока идёт загрузка — shimmer,
- * при ошибке или отсутствии URL — аккуратная цветная заглушка с иконкой.
+ * Обложки каталога (ссылки picsum.photos) детерминированно заменяются
+ * на фирменные иллюстрации, вшитые в APK: они рисуются мгновенно, без сети
+ * и без shimmer. Если сервер отдаст собственную ссылку на фото — её грузит
+ * Coil (SubcomposeAsyncImage) с shimmer при загрузке и заглушкой при ошибке.
  * Поверх фото используется затемнение только для читаемости белого текста.
  */
 
@@ -78,11 +85,13 @@ fun FeedImage(
     fallbackTint: Color = GotravelAccents.Blue,
     fallbackBackground: Color = GotravelAccents.BlueSoft
 ) {
-    val hasModel = when (model) {
+    val resolved = remember(model) { GotravelImages.coverModel(model) }
+    val hasModel = when (resolved) {
         null -> false
-        is String -> model.isNotBlank()
+        is String -> resolved.isNotBlank()
         else -> true
     }
+
     if (!hasModel) {
         Box(
             modifier = modifier.background(fallbackBackground),
@@ -98,11 +107,22 @@ fun FeedImage(
         return
     }
 
+    // Локальная обложка из res/drawable-nodpi: рисуем сразу, без Coil и shimmer.
+    if (resolved is Int) {
+        Image(
+            painter = painterResource(resolved),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+        )
+        return
+    }
+
     val context = LocalContext.current
     val imageLoader = remember(context) { GotravelImages.loader(context) }
 
     SubcomposeAsyncImage(
-        model = model,
+        model = resolved,
         contentDescription = contentDescription,
         imageLoader = imageLoader,
         contentScale = ContentScale.Crop,
@@ -540,6 +560,266 @@ fun TicketPreviewCard(
                             contentColor = GotravelAccents.Green
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Компактная карточка тура для горизонтальных подборок («Рекомендуем»)
+ * на главной и в списке туров.
+ */
+@Composable
+fun FeaturedTourCard(
+    tour: TourDto,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val scale = rememberPressScale(interaction)
+    Surface(
+        onClick = onClick,
+        interactionSource = interaction,
+        modifier = modifier
+            .width(236.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(128.dp)
+            ) {
+                FeedImage(
+                    model = tour.imageUrl,
+                    contentDescription = tour.title,
+                    modifier = Modifier.fillMaxSize(),
+                    fallbackIcon = Icons.Outlined.Luggage,
+                    fallbackTint = GotravelAccents.Violet,
+                    fallbackBackground = GotravelAccents.VioletSoft
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.18f),
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.26f)
+                                )
+                            )
+                        )
+                )
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    tour.durationDays?.takeIf { it > 0 }?.let { days ->
+                        PhotoPill(daysRu(days))
+                    }
+                    if (tour.available == false) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color.White.copy(alpha = 0.94f)
+                        ) {
+                            Text(
+                                text = "Мест нет",
+                                color = MaterialTheme.colorScheme.error,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Column(modifier = Modifier.padding(12.dp)) {
+                Text(
+                    text = tour.title ?: "Тур",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    minLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = tour.startDate?.let { "Старт ${it.asShortDate()}" } ?: "Даты уточняются",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 5.dp)
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = tour.price.asMoney(tour.currency),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Карточка готового предложения (ваучера): ночи, включённые услуги и цена.
+ */
+@Composable
+fun VoucherPreviewCard(
+    voucher: VoucherDto,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val scale = rememberPressScale(interaction)
+    Surface(
+        onClick = onClick,
+        interactionSource = interaction,
+        modifier = modifier
+            .width(268.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(126.dp)
+            ) {
+                FeedImage(
+                    model = voucher.imageUrl,
+                    contentDescription = voucher.title,
+                    modifier = Modifier.fillMaxSize(),
+                    fallbackIcon = Icons.Outlined.LocalOffer,
+                    fallbackTint = GotravelAccents.Amber,
+                    fallbackBackground = GotravelAccents.AmberSoft
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.16f),
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.24f)
+                                )
+                            )
+                        )
+                )
+                voucher.durationNights?.takeIf { it > 0 }?.let { nights ->
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(10.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color.White.copy(alpha = 0.94f)
+                    ) {
+                        Text(
+                            text = nightsRu(nights),
+                            color = PhotoInk,
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+                voucher.price?.let { price ->
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(10.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color.White.copy(alpha = 0.94f)
+                    ) {
+                        Text(
+                            text = price.asMoney(voucher.currency),
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 13.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+
+            Column(modifier = Modifier.padding(12.dp)) {
+                Text(
+                    text = voucher.title ?: "Готовое предложение",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    minLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val included = buildList {
+                    if (voucher.includesFlight == true) add("Перелёт")
+                    if (voucher.includesHotel == true) add("Отель")
+                    if (voucher.includesMeal == true) add("Питание")
+                }
+                if (included.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        included.forEach { label ->
+                            GotravelTag(
+                                text = label,
+                                containerColor = GotravelAccents.GreenSoft,
+                                contentColor = GotravelAccents.Green
+                            )
+                        }
+                    }
+                }
+                voucher.description?.takeIf { it.isNotBlank() }?.let { description ->
+                    Text(
+                        text = description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
                 }
             }
         }

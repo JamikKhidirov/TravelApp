@@ -15,6 +15,9 @@ import javax.inject.Inject
 
 data class DestinationsUiState(
     val query: String = "",
+    /** Страны из /destinations/countries для быстрого фильтра-чипов. */
+    val countries: List<String> = emptyList(),
+    val selectedCountry: String? = null,
     val paging: PagingState<DestinationDto> = PagingState(),
     val total: Int? = null
 )
@@ -32,7 +35,33 @@ class DestinationsViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(DestinationsUiState())
     val uiState = _uiState.asStateFlow()
 
+    private var requestSerial = 0
+
     init {
+        loadCountries()
+        loadPage(page = 1, reset = true)
+    }
+
+    private fun loadCountries() {
+        viewModelScope.launch {
+            val result = repository.getCountries()
+            if (result is GotravelResult.Success) {
+                _uiState.update { state ->
+                    state.copy(
+                        countries = result.data
+                            .filter { it.isNotBlank() }
+                            .distinct()
+                            .sorted()
+                            .take(14)
+                    )
+                }
+            }
+        }
+    }
+
+    fun selectCountry(country: String?) {
+        if (_uiState.value.selectedCountry == country) return
+        _uiState.update { it.copy(selectedCountry = country) }
         loadPage(page = 1, reset = true)
     }
 
@@ -51,6 +80,7 @@ class DestinationsViewModel @Inject constructor(
     }
 
     private fun loadPage(page: Int, reset: Boolean) {
+        val serial = ++requestSerial
         _uiState.update {
             it.copy(
                 paging = it.paging.copy(
@@ -62,8 +92,16 @@ class DestinationsViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            when (val result = repository.getDestinations(page, _uiState.value.query)) {
+            val state = _uiState.value
+            when (
+                val result = repository.getDestinations(
+                    page = page,
+                    query = state.query,
+                    country = state.selectedCountry
+                )
+            ) {
                 is GotravelResult.Success -> {
+                    if (serial != requestSerial) return@launch
                     val pageData = result.data
                     _uiState.update { state ->
                         val merged = if (reset) pageData.items else state.paging.items + pageData.items
@@ -80,10 +118,13 @@ class DestinationsViewModel @Inject constructor(
                     }
                 }
 
-                is GotravelResult.Failure -> _uiState.update { state ->
-                    state.copy(
-                        paging = state.paging.copy(isLoading = false, error = result.message)
-                    )
+                is GotravelResult.Failure -> {
+                    if (serial != requestSerial) return@launch
+                    _uiState.update { state ->
+                        state.copy(
+                            paging = state.paging.copy(isLoading = false, error = result.message)
+                        )
+                    }
                 }
             }
         }

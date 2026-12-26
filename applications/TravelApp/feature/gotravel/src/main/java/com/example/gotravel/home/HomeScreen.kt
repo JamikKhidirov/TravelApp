@@ -1,5 +1,11 @@
 package com.example.gotravel.home
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,8 +26,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
@@ -29,17 +38,24 @@ import androidx.compose.material.icons.filled.NearMe
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Flight
+import androidx.compose.material.icons.outlined.FlightLand
+import androidx.compose.material.icons.outlined.FlightTakeoff
 import androidx.compose.material.icons.outlined.Luggage
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.ShoppingCart
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,14 +75,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.example.gotravel.GotravelRoute
 import com.example.gotravel.common.GotravelAccents
+import com.example.gotravel.common.GotravelMotion
 import com.example.gotravel.common.GotravelErrorBanner
+import com.example.gotravel.common.GotravelHideBarsOnScroll
+import com.example.gotravel.common.GotravelPrimaryButton
+import com.example.gotravel.common.GotravelTextField
 import com.example.gotravel.common.SectionHeader
 import com.example.gotravel.common.pressScaleClickable
 import com.example.gotravel.common.rememberPressScale
 import com.example.gotravel.common.shimmer
 import com.example.gotravel.components.DestinationPosterCard
+import com.example.gotravel.components.FeaturedTourCard
 import com.example.gotravel.components.TicketPreviewCard
-import com.example.gotravel.components.TourPosterCard
+import com.example.gotravel.components.VoucherPreviewCard
 
 /**
  * Главная GoTravel в стиле Ozon Travel: крупный поиск, плитки сервисов,
@@ -85,160 +107,254 @@ fun HomeScreen(
         uiState.tours.isEmpty() &&
         uiState.tickets.isEmpty()
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 28.dp)
-    ) {
-        item {
-            HomeHeader(
-                isAuthorized = uiState.isAuthorized,
-                onClose = onClose,
-                onProfile = {
-                    navController.navigate(
-                        if (uiState.isAuthorized) GotravelRoute.Security else GotravelRoute.Auth
-                    ) {
-                        launchSingleTop = true
-                    }
-                }
-            )
-        }
+    // Витрины: топ направлений по рейтингу, рекомендуемые туры, готовые предложения.
+    val showcaseDestinations = uiState.topDestinations.ifEmpty { uiState.destinations }
+    val showcaseTours = uiState.featuredTours.ifEmpty { uiState.tours }
 
-        item {
-            HomeSearchBlock(
-                onSearch = { navController.navigate(GotravelRoute.Destinations) }
-            )
-        }
+    // Быстрый поиск авиабилетов с главной: «Откуда → Куда».
+    var flightFrom by rememberSaveable { mutableStateOf("") }
+    var flightTo by rememberSaveable { mutableStateOf("") }
 
-        item {
-            ServiceTiles(
-                onTours = { navController.navigate(GotravelRoute.Tours()) },
-                onTickets = { navController.navigate(GotravelRoute.Tickets) },
-                onDestinations = { navController.navigate(GotravelRoute.Destinations) },
-                onCart = { navController.navigate(GotravelRoute.Cart) }
-            )
+    val listState = rememberLazyListState()
+    listState.GotravelHideBarsOnScroll()
+    val headerCollapsed by remember(listState) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 48
         }
+    }
 
-        if (uiState.error != null) {
-            item {
-                GotravelErrorBanner(
-                    message = uiState.error.orEmpty(),
-                    onRetry = viewModel::refresh,
-                    modifier = Modifier.padding(top = 8.dp)
+    val openProfile = {
+        navController.navigate(
+            if (uiState.isAuthorized) GotravelRoute.Security else GotravelRoute.Auth
+        ) {
+            launchSingleTop = true
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 28.dp)
+        ) {
+            item(key = "header") {
+                HomeHeader(
+                    isAuthorized = uiState.isAuthorized,
+                    onClose = onClose,
+                    onProfile = openProfile
                 )
             }
-        }
 
-        item {
-            SectionHeader(
-                title = "Направления",
-                actionText = "Все",
-                onAction = { navController.navigate(GotravelRoute.Destinations) }
-            )
-        }
-
-        item {
-            when {
-                initialLoading -> PosterRowShimmer(count = 3, width = 176, height = 220)
-
-                uiState.destinations.isNotEmpty() -> LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(
-                        items = uiState.destinations,
-                        key = { it.id ?: it.hashCode().toString() }
-                    ) { destination ->
-                        DestinationPosterCard(
-                            destination = destination,
-                            onClick = {
-                                navController.navigate(
-                                    GotravelRoute.Tours(
-                                        destinationId = destination.id,
-                                        city = destination.city ?: destination.name
-                                    )
-                                )
-                            }
-                        )
-                    }
-                }
-
-                else -> FeedEmptyHint("Направления появятся после синхронизации каталога")
+            item(key = "search") {
+                HomeSearchBlock(
+                    onSearch = { navController.navigate(GotravelRoute.Destinations) }
+                )
             }
-        }
 
-        item {
-            SectionHeader(
-                title = "Туры",
-                subtitle = "Подборка для вдохновения",
-                actionText = "Все",
-                onAction = { navController.navigate(GotravelRoute.Tours()) }
-            )
-        }
+            item(key = "flights") {
+                HomeFlightSearchCard(
+                    origin = flightFrom,
+                    destination = flightTo,
+                    onOriginChange = { flightFrom = it.take(48) },
+                    onDestinationChange = { flightTo = it.take(48) },
+                    onSwap = {
+                        val temp = flightFrom
+                        flightFrom = flightTo
+                        flightTo = temp
+                    },
+                    onFind = {
+                        navController.navigate(
+                            GotravelRoute.Tickets(
+                                origin = flightFrom.trim().takeIf { it.isNotBlank() },
+                                destination = flightTo.trim().takeIf { it.isNotBlank() }
+                            )
+                        ) {
+                            launchSingleTop = true
+                        }
+                    }
+                )
+            }
 
-        if (initialLoading) {
-            repeat(2) {
-                item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
-                            .height(286.dp)
-                            .shimmer(RoundedCornerShape(20.dp))
+            item(key = "services") {
+                ServiceTiles(
+                    onTours = { navController.navigate(GotravelRoute.Tours()) },
+                    onTickets = { navController.navigate(GotravelRoute.Tickets()) },
+                    onDestinations = { navController.navigate(GotravelRoute.Destinations) },
+                    onCart = { navController.navigate(GotravelRoute.Cart) }
+                )
+            }
+
+            item(key = "error") {
+                if (uiState.error != null) {
+                    GotravelErrorBanner(
+                        message = uiState.error.orEmpty(),
+                        onRetry = viewModel::refresh,
+                        modifier = Modifier.padding(top = 8.dp)
                     )
                 }
             }
-        } else if (uiState.tours.isEmpty()) {
-            item { FeedEmptyHint("Туры скоро появятся") }
-        } else {
-            items(
-                items = uiState.tours,
-                key = { it.id ?: it.hashCode().toString() }
-            ) { tour ->
-                TourPosterCard(
-                    tour = tour,
-                    onClick = {
-                        tour.id?.let { navController.navigate(GotravelRoute.TourDetail(it)) }
-                    },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+
+            item(key = "destinations_header") {
+                SectionHeader(
+                    title = "Направления",
+                    subtitle = "Куда поехать в этом сезоне",
+                    actionText = "Все",
+                    onAction = { navController.navigate(GotravelRoute.Destinations) }
+                )
+            }
+
+            item(key = "destinations_row") {
+                when {
+                    initialLoading -> PosterRowShimmer(count = 3, width = 176, height = 220)
+
+                    showcaseDestinations.isNotEmpty() -> LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(
+                            items = showcaseDestinations,
+                            key = { it.id ?: it.hashCode().toString() }
+                        ) { destination ->
+                            DestinationPosterCard(
+                                destination = destination,
+                                onClick = {
+                                    navController.navigate(
+                                        GotravelRoute.Tours(
+                                            destinationId = destination.id,
+                                            city = destination.city ?: destination.name
+                                        )
+                                    )
+                                }
+                            )
+                        }
+                    }
+
+                    else -> FeedEmptyHint("Направления появятся после синхронизации каталога")
+                }
+            }
+
+            item(key = "tours_header") {
+                SectionHeader(
+                    title = "Туры",
+                    subtitle = "Подборка для вдохновения",
+                    actionText = "Все",
+                    onAction = { navController.navigate(GotravelRoute.Tours()) }
+                )
+            }
+
+            item(key = "tours_row") {
+                when {
+                    initialLoading -> PosterRowShimmer(count = 3, width = 236, height = 236)
+
+                    showcaseTours.isNotEmpty() -> LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(
+                            items = showcaseTours,
+                            key = { it.id ?: it.hashCode().toString() }
+                        ) { tour ->
+                            FeaturedTourCard(
+                                tour = tour,
+                                onClick = {
+                                    tour.id?.let { navController.navigate(GotravelRoute.TourDetail(it)) }
+                                }
+                            )
+                        }
+                    }
+
+                    else -> FeedEmptyHint("Туры скоро появятся")
+                }
+            }
+
+            // Готовые предложения (ваучеры): показываем, только если каталог их отдал.
+            if (uiState.vouchers.isNotEmpty()) {
+                item(key = "vouchers_header") {
+                    SectionHeader(
+                        title = "Готовые предложения",
+                        subtitle = "Пакеты с перелётом, отелем и питанием"
+                    )
+                }
+                item(key = "vouchers_row") {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(
+                            items = uiState.vouchers,
+                            key = { it.id ?: it.hashCode().toString() }
+                        ) { voucher ->
+                            VoucherPreviewCard(
+                                voucher = voucher,
+                                onClick = {
+                                    navController.navigate(
+                                        GotravelRoute.VoucherDetail(voucher.id.orEmpty())
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(key = "tickets_header") {
+                SectionHeader(
+                    title = "Билеты",
+                    subtitle = "Самолёты, поезда и автобусы",
+                    actionText = "Все",
+                    onAction = { navController.navigate(GotravelRoute.Tickets()) }
+                )
+            }
+
+            item(key = "tickets_row") {
+                when {
+                    initialLoading -> PosterRowShimmer(count = 3, width = 256, height = 158)
+
+                    uiState.tickets.isNotEmpty() -> LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(
+                            items = uiState.tickets,
+                            key = { it.id ?: it.hashCode().toString() }
+                        ) { ticket ->
+                            TicketPreviewCard(
+                                ticket = ticket,
+                                onClick = {
+                                    ticket.id?.let {
+                                        navController.navigate(GotravelRoute.TicketDetail(it))
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                    else -> FeedEmptyHint("Билеты появятся после синхронизации")
+                }
+            }
+
+            item(key = "cta") {
+                TravelCta(
+                    onClick = { navController.navigate(GotravelRoute.Tours()) }
                 )
             }
         }
 
-        item {
-            SectionHeader(
-                title = "Билеты",
-                subtitle = "Самолёты, поезда и автобусы",
-                actionText = "Все",
-                onAction = { navController.navigate(GotravelRoute.Tickets) }
-            )
-        }
-
-        item {
-            when {
-                initialLoading -> PosterRowShimmer(count = 3, width = 256, height = 158)
-
-                uiState.tickets.isNotEmpty() -> LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(
-                        items = uiState.tickets,
-                        key = { it.id ?: it.hashCode().toString() }
-                    ) { ticket ->
-                        TicketPreviewCard(
-                            ticket = ticket,
-                            onClick = { navController.navigate(GotravelRoute.Tickets) }
-                        )
-                    }
-                }
-
-                else -> FeedEmptyHint("Билеты появятся после синхронизации")
-            }
-        }
-
-        item {
-            TravelCta(
-                onClick = { navController.navigate(GotravelRoute.Tours()) }
+        // Компактная шапка, которая плавно появляется при скролле вниз.
+        AnimatedVisibility(
+            visible = headerCollapsed,
+            enter = fadeIn(tween(GotravelMotion.DURATION_MEDIUM)) + slideInVertically(
+                tween(GotravelMotion.DURATION_MEDIUM, easing = GotravelMotion.Emphasized)
+            ) { -it / 2 },
+            exit = fadeOut(tween(GotravelMotion.DURATION_FAST)) + slideOutVertically(
+                tween(GotravelMotion.DURATION_FAST, easing = GotravelMotion.Exit)
+            ) { -it / 2 },
+            modifier = Modifier.align(Alignment.TopCenter)
+        ) {
+            HomeCompactHeader(
+                isAuthorized = uiState.isAuthorized,
+                onClose = onClose,
+                onProfile = openProfile
             )
         }
     }
@@ -319,6 +435,213 @@ private fun HomeHeader(
                 imageVector = Icons.Filled.Close,
                 contentDescription = "Закрыть",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/**
+ * Компактная верхняя панель, которая появляется поверх ленты при скролле:
+ * логотип, название и быстрые действия профиля/закрытия.
+ */
+@Composable
+private fun HomeCompactHeader(
+    isAuthorized: Boolean,
+    onClose: () -> Unit,
+    onProfile: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.background.copy(alpha = 0.97f),
+        shadowElevation = 3.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .height(54.dp)
+                .padding(start = 18.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(9.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.NearMe,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 10.dp)
+            ) {
+                Text(
+                    text = "GoTravel",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+            }
+            Surface(
+                onClick = onProfile,
+                modifier = Modifier.size(36.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (isAuthorized) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .background(GotravelAccents.Green, CircleShape)
+                                .align(Alignment.TopEnd)
+                                .padding(top = 3.dp, end = 3.dp)
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Filled.Person,
+                        contentDescription = if (isAuthorized) "Профиль" else "Войти",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            IconButton(onClick = onClose) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "Закрыть",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Быстрый поиск авиабилетов прямо с главной: пользователь просто указывает
+ * «Откуда» и «Куда», а список рейсов открывается с уже заполненным маршрутом.
+ */
+@Composable
+private fun HomeFlightSearchCard(
+    origin: String,
+    destination: String,
+    onOriginChange: (String) -> Unit,
+    onDestinationChange: (String) -> Unit,
+    onSwap: () -> Unit,
+    onFind: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 16.dp),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .background(GotravelAccents.PinkSoft, RoundedCornerShape(11.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Flight,
+                        contentDescription = null,
+                        tint = GotravelAccents.Pink,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 10.dp)
+                ) {
+                    Text(
+                        text = "Авиабилеты",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Укажите город отправления и прибытия",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                GotravelTextField(
+                    value = origin,
+                    onValueChange = onOriginChange,
+                    label = "Откуда",
+                    placeholder = "Город",
+                    modifier = Modifier.weight(1f),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.FlightTakeoff,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
+                )
+                Surface(
+                    onClick = onSwap,
+                    modifier = Modifier.size(40.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.primary
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.SwapHoriz,
+                            contentDescription = "Поменять города местами",
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+                GotravelTextField(
+                    value = destination,
+                    onValueChange = onDestinationChange,
+                    label = "Куда",
+                    placeholder = "Город",
+                    modifier = Modifier.weight(1f),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.FlightLand,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onFind() })
+                )
+            }
+
+            GotravelPrimaryButton(
+                text = "Найти билеты",
+                onClick = onFind,
+                leadingIcon = Icons.Filled.Search,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp)
             )
         }
     }

@@ -17,6 +17,10 @@ data class ToursUiState(
     val destinationId: String? = null,
     val city: String? = null,
     val query: String = "",
+    /** Показывать только туры, где ещё есть свободные места. */
+    val availableOnly: Boolean = false,
+    /** Рекомендуемые туры (/tours/featured) — витрина над списком. */
+    val featured: List<TourDto> = emptyList(),
     val paging: PagingState<TourDto> = PagingState(),
     val total: Int? = null
 )
@@ -40,6 +44,25 @@ class ToursViewModel @Inject constructor(
 
     private var startedKey: Pair<String?, String?>? = null
     private var requestSerial = 0
+
+    init {
+        loadFeatured()
+    }
+
+    private fun loadFeatured() {
+        viewModelScope.launch {
+            val result = repository.getFeaturedTours(limit = 8)
+            if (result is GotravelResult.Success) {
+                _uiState.update { it.copy(featured = result.data) }
+            }
+        }
+    }
+
+    fun setAvailableOnly(value: Boolean) {
+        if (_uiState.value.availableOnly == value) return
+        _uiState.update { it.copy(availableOnly = value) }
+        loadPage(page = 1, reset = true)
+    }
 
     fun start(destinationId: String?, city: String?) {
         val key = destinationId to city
@@ -85,7 +108,8 @@ class ToursViewModel @Inject constructor(
             val result = repository.getTours(
                 page = page,
                 destinationId = state.destinationId,
-                query = state.query
+                query = state.query,
+                available = if (state.availableOnly) true else null
             )
             if (serial != requestSerial) return@launch
             when (result) {

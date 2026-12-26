@@ -58,6 +58,42 @@ fun String?.asShortDate(): String {
     return "$day $month"
 }
 
+/**
+ * Разница между отправлением и прибытием в формате «2 ч 15 мин».
+ * Строки ISO-8601 разбираем вручную (minSdk 24), время считаем в UTC,
+ * чтобы не зависеть от часового пояса устройства.
+ */
+fun travelDuration(departureAt: String?, arrivalAt: String?): String? {
+    val dep = parseIsoUtcMillis(departureAt) ?: return null
+    val arr = parseIsoUtcMillis(arrivalAt) ?: return null
+    val diffMinutes = ((arr - dep) / 60_000L).takeIf { it > 0 } ?: return null
+    val hours = diffMinutes / 60
+    val minutes = (diffMinutes % 60).toInt()
+    val days = hours / 24
+    val restHours = (hours % 24).toInt()
+    return buildString {
+        if (days > 0) append("$days ${pluralRu(days.toInt(), "день", "дня", "дней")} ")
+        if (restHours > 0) append("$restHours ч ")
+        if (minutes > 0 || (days == 0L && restHours == 0)) append("$minutes мин")
+    }.trim()
+}
+
+private fun parseIsoUtcMillis(value: String?): Long? {
+    if (value.isNullOrBlank() || value.length < 16) return null
+    val date = value.substring(0, 10).split("-")
+    val time = value.substring(11, 16).split(":")
+    if (date.size != 3 || time.size != 2) return null
+    val year = date[0].toIntOrNull() ?: return null
+    val month = date[1].toIntOrNull() ?: return null
+    val day = date[2].toIntOrNull() ?: return null
+    val hour = time[0].toIntOrNull() ?: return null
+    val minute = time[1].toIntOrNull() ?: return null
+    val calendar = java.util.GregorianCalendar(java.util.TimeZone.getTimeZone("UTC"))
+    calendar.clear()
+    calendar.set(year, month - 1, day, hour, minute, 0)
+    return calendar.timeInMillis
+}
+
 private val MONTHS_SHORT = listOf(
     "янв", "фев", "мар", "апр", "мая", "июн",
     "июл", "авг", "сен", "окт", "ноя", "дек"
