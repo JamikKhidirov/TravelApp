@@ -1,19 +1,16 @@
 package com.example.khlink.feature.chat
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.DisposableEffect
-import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -60,10 +57,8 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.rounded.AttachFile
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.DropdownMenu
@@ -108,7 +103,6 @@ import com.example.khlink.core.designsystem.components.KhAvatar
 import com.example.khlink.core.designsystem.components.KhEmptyState
 import com.example.khlink.core.designsystem.components.KhErrorBanner
 import com.example.khlink.core.designsystem.components.KhIconBubble
-import com.example.khlink.core.designsystem.components.KhLiveVoiceWaveform
 import com.example.khlink.core.designsystem.components.KhProgressBar
 import com.example.khlink.core.designsystem.components.KhProgressBarThemed
 import com.example.khlink.core.designsystem.components.KhVoiceWaveform
@@ -117,20 +111,19 @@ import com.example.khlink.core.common.asClock
 import com.example.khlink.core.common.asDayLabel
 import com.example.khlink.core.common.asDuration
 import com.example.khlink.core.domain.model.Message
-import com.example.khlink.core.domain.model.MessageDeliveryState
 import com.example.khlink.core.domain.model.MessageType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
 fun ChatScreen(
     onBack: () -> Unit,
     onOpenCall: (ChatCallLaunch) -> Unit = {},
-    onOpenProfile: (String) -> Unit = {},
     viewModel: ChatViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -146,42 +139,6 @@ fun ChatScreen(
 
                 is ChatEffect.OpenCall -> onOpenCall(effect.launch)
             }
-        }
-    }
-
-    var startRecordingAfterGrant by remember { mutableStateOf(false) }
-    val audioPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        val shouldStart = startRecordingAfterGrant
-        startRecordingAfterGrant = false
-        if (granted) {
-            if (shouldStart) viewModel.onIntent(ChatIntent.StartVoiceRecording)
-        } else {
-            Toast.makeText(
-                context,
-                "Разрешите доступ к микрофону, чтобы записать голосовое",
-                Toast.LENGTH_SHORT
-            ).show()
-        }
-    }
-    val requestStartVoice: () -> Unit = {
-        val granted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
-        if (granted) {
-            viewModel.onIntent(ChatIntent.StartVoiceRecording)
-        } else {
-            startRecordingAfterGrant = true
-            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            viewModel.onIntent(ChatIntent.CancelVoiceRecording)
-            viewModel.onIntent(ChatIntent.StopVoicePlayback)
         }
     }
 
@@ -288,16 +245,6 @@ fun ChatScreen(
             .background(MaterialTheme.colorScheme.background)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            val profileUserId = state.chat
-                ?.takeUnless { it.isGroup() }
-                ?.peer(state.currentUserId)
-                ?.id
-                ?.takeIf { it.isNotBlank() }
-                ?: state.messages
-                    .lastOrNull {
-                        it.senderId.isNotBlank() && it.senderId != state.currentUserId
-                    }
-                    ?.senderId
             ChatHeader(
                 title = state.headerTitle,
                 avatarUrl = state.headerAvatar,
@@ -305,9 +252,6 @@ fun ChatScreen(
                 online = state.peerOnline,
                 isRealtimeOnline = state.isRealtimeOnline,
                 onBack = onBack,
-                onProfile = profileUserId
-                    ?.takeIf { state.chat?.isGroup() != true }
-                    ?.let { id -> { onOpenProfile(id) } },
                 onCall = { viewModel.onIntent(ChatIntent.StartCall(video = false)) },
                 onVideoCall = { viewModel.onIntent(ChatIntent.StartCall(video = true)) }
             )
@@ -376,18 +320,6 @@ fun ChatScreen(
                                         message = message,
                                         isMine = message.isMine(state.currentUserId),
                                         showSender = state.chat?.isGroup() == true,
-                                        voiceMeta = state.voiceMeta[message.id],
-                                        voicePlayback = state.voicePlayback.takeIf {
-                                            it.isFor(message.id)
-                                        },
-                                        onToggleVoice = {
-                                            viewModel.onIntent(ChatIntent.ToggleVoicePlayback(message))
-                                        },
-                                        onSeekVoice = { fraction ->
-                                            viewModel.onIntent(
-                                                ChatIntent.SeekVoicePlayback(message, fraction)
-                                            )
-                                        },
                                         senderFallback = if (message.senderId == state.currentUserId) {
                                             state.currentUserName
                                         } else {
@@ -447,56 +379,45 @@ fun ChatScreen(
                 }
             }
 
-            if (state.isRecording) {
-                VoiceRecordingBar(
-                    elapsedMs = state.recordingElapsedMs,
-                    amplitudes = state.liveAmplitudes,
-                    onCancel = { viewModel.onIntent(ChatIntent.CancelVoiceRecording) },
-                    onSend = { viewModel.onIntent(ChatIntent.StopVoiceRecording) }
-                )
-            } else {
-                ChatInputBar(
-                    draft = state.draft,
-                    replyTo = state.replyTo,
-                    editing = state.editing,
-                    isSending = state.isSending || state.isUploading,
-                    isUploading = state.isUploading,
-                    isUploadingVoice = state.isUploadingVoice,
-                    uploadingFileName = state.uploadingFileName,
-                    onDraftChange = { value ->
-                        viewModel.onIntent(ChatIntent.DraftChanged(value))
-                    },
-                    onSend = { viewModel.onIntent(ChatIntent.Send) },
-                    onCancelReply = { viewModel.onIntent(ChatIntent.CancelReply) },
-                    onMicClick = requestStartVoice,
-                    onPickImage = {
-                        if (state.isUploading || state.isSending || state.isUploadingVoice) {
-                            Toast.makeText(
-                                context,
-                                "Дождитесь завершения отправки",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        } else {
-                            imagePicker.launch(
-                                PickVisualMediaRequest(
-                                    ActivityResultContracts.PickVisualMedia.ImageOnly
-                                )
+            ChatInputBar(
+                draft = state.draft,
+                replyTo = state.replyTo,
+                editing = state.editing,
+                isSending = state.isSending || state.isUploading,
+                isUploading = state.isUploading,
+                uploadingFileName = state.uploadingFileName,
+                onDraftChange = { value ->
+                    viewModel.onIntent(ChatIntent.DraftChanged(value))
+                },
+                onSend = { viewModel.onIntent(ChatIntent.Send) },
+                onCancelReply = { viewModel.onIntent(ChatIntent.CancelReply) },
+                onPickImage = {
+                    if (state.isUploading || state.isSending) {
+                        Toast.makeText(
+                            context,
+                            "Дождитесь завершения отправки",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        imagePicker.launch(
+                            PickVisualMediaRequest(
+                                ActivityResultContracts.PickVisualMedia.ImageOnly
                             )
-                        }
-                    },
-                    onAttach = {
-                        if (state.isUploading || state.isSending || state.isUploadingVoice) {
-                            Toast.makeText(
-                                context,
-                                "Дождитесь завершения отправки",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        } else {
-                            attachmentPicker.launch(arrayOf("*/*"))
-                        }
+                        )
                     }
-                )
-            }
+                },
+                onAttach = {
+                    if (state.isUploading || state.isSending) {
+                        Toast.makeText(
+                            context,
+                            "Дождитесь завершения отправки",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        attachmentPicker.launch(arrayOf("*/*"))
+                    }
+                }
+            )
         }
     }
 }
@@ -679,7 +600,6 @@ private fun ChatHeader(
     online: Boolean,
     isRealtimeOnline: Boolean,
     onBack: () -> Unit,
-    onProfile: (() -> Unit)?,
     onCall: () -> Unit,
     onVideoCall: () -> Unit
 ) {
@@ -705,61 +625,47 @@ private fun ChatHeader(
 
                 Spacer(Modifier.width(8.dp))
 
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(16.dp))
-                        .then(
-                            if (onProfile != null) {
-                                Modifier.clickable(onClick = onProfile)
-                            } else {
-                                Modifier
-                            }
-                        ),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    KhAvatar(
-                        name = title,
-                        url = avatarUrl,
-                        size = 44.dp,
-                        showOnline = true,
-                        online = online,
-                        gradient = KhLinkGradients.sunset,
-                        borderColor = Color.White.copy(alpha = 0.35f)
+                KhAvatar(
+                    name = title,
+                    url = avatarUrl,
+                    size = 44.dp,
+                    showOnline = true,
+                    online = online,
+                    gradient = KhLinkGradients.sunset,
+                    borderColor = Color.White.copy(alpha = 0.35f)
+                )
+
+                Spacer(Modifier.width(10.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-
-                    Spacer(Modifier.width(10.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (online) Color(0xFF55F0B4)
+                                    else Color.White.copy(alpha = 0.5f)
+                                )
+                        )
+                        Spacer(Modifier.width(5.dp))
                         Text(
-                            text = title,
-                            color = Color.White,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
+                            text = status.ifBlank {
+                                if (isRealtimeOnline) "в сети" else "офлайн"
+                            },
+                            color = Color.White.copy(alpha = 0.8f),
+                            style = MaterialTheme.typography.labelSmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (online) Color(0xFF55F0B4)
-                                        else Color.White.copy(alpha = 0.5f)
-                                    )
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = status.ifBlank {
-                                    if (isRealtimeOnline) "в сети" else "офлайн"
-                                },
-                                color = Color.White.copy(alpha = 0.8f),
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
                     }
                 }
 
@@ -810,10 +716,6 @@ private fun MessageBubble(
     isMine: Boolean,
     showSender: Boolean,
     senderFallback: String,
-    voiceMeta: VoiceMetadataUi?,
-    voicePlayback: VoicePlaybackUi?,
-    onToggleVoice: () -> Unit,
-    onSeekVoice: (Float) -> Unit,
     onReply: () -> Unit,
     onEdit: (() -> Unit)?,
     onDelete: () -> Unit,
@@ -979,14 +881,7 @@ private fun MessageBubble(
                         vertical = if (message.type == MessageType.IMAGE) 5.dp else 9.dp
                     )
             ) {
-                MessageContent(
-                    message = message,
-                    isMine = isMine,
-                    voiceMeta = voiceMeta,
-                    voicePlayback = voicePlayback,
-                    onToggleVoice = onToggleVoice,
-                    onSeekVoice = onSeekVoice
-                )
+                MessageContent(message = message, isMine = isMine)
 
                 Spacer(Modifier.height(4.dp))
 
@@ -1027,29 +922,24 @@ private fun MessageBubble(
                     )
                     if (isMine) {
                         Spacer(Modifier.width(4.dp))
-                        val deliveryState = message.deliveryState
-                        val receiptColor = when (deliveryState) {
-                            MessageDeliveryState.READ -> Color(0xFF38BDF8)
-                            else -> Color.White.copy(alpha = 0.76f)
-                        }
-                        val receiptLabel = when (deliveryState) {
-                            MessageDeliveryState.SENDING -> "Отправляется"
-                            MessageDeliveryState.SENT -> "Отправлено"
-                            MessageDeliveryState.READ -> "Прочитано"
+                        val receiptColor = if (message.isRead) {
+                            Color(0xFF7EF1FF)
+                        } else {
+                            Color.White.copy(alpha = 0.72f)
                         }
                         Icon(
-                            imageVector = if (deliveryState == MessageDeliveryState.SENDING) {
-                                Icons.Default.Done
-                            } else {
+                            imageVector = if (message.isRead) {
                                 Icons.Default.DoneAll
+                            } else {
+                                Icons.Default.Done
                             },
-                            contentDescription = receiptLabel,
+                            contentDescription = if (message.isRead) "Прочитано" else "Отправлено",
                             tint = receiptColor,
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(Modifier.width(3.dp))
                         Text(
-                            text = receiptLabel,
+                            text = if (message.isRead) "Прочитано" else "Отправлено",
                             fontSize = 10.sp,
                             color = receiptColor
                         )
@@ -1082,14 +972,7 @@ private fun MessageBubble(
 }
 
 @Composable
-private fun MessageContent(
-    message: Message,
-    isMine: Boolean,
-    voiceMeta: VoiceMetadataUi?,
-    voicePlayback: VoicePlaybackUi?,
-    onToggleVoice: () -> Unit,
-    onSeekVoice: (Float) -> Unit
-) {
+private fun MessageContent(message: Message, isMine: Boolean) {
     val textColor = if (isMine) Color.White else MaterialTheme.colorScheme.onSurface
     val context = LocalContext.current
 
@@ -1236,14 +1119,7 @@ private fun MessageContent(
             }
         }
 
-        MessageType.VOICE -> VoiceMessageContent(
-            message = message,
-            isMine = isMine,
-            meta = voiceMeta,
-            playback = voicePlayback,
-            onToggle = onToggleVoice,
-            onSeek = onSeekVoice
-        )
+        MessageType.VOICE -> VoiceMessageContent(message, isMine)
 
         MessageType.DOCUMENT -> {
             val url = message.mediaUrl
@@ -1313,40 +1189,40 @@ private fun MessageContent(
 }
 
 @Composable
-private fun VoiceMessageContent(
-    message: Message,
-    isMine: Boolean,
-    meta: VoiceMetadataUi?,
-    playback: VoicePlaybackUi?,
-    onToggle: () -> Unit,
-    onSeek: (Float) -> Unit
-) {
+private fun VoiceMessageContent(message: Message, isMine: Boolean) {
     val color = if (isMine) Color.White else MaterialTheme.colorScheme.primary
-    val isActive = playback != null && playback.isFor(message.id)
-    val durationMs = meta?.durationMs?.takeIf { it > 0 }
-        ?: playback?.durationMs?.takeIf { it > 0 }
-        ?: 0
-    val positionMs = if (isActive) {
-        playback?.positionMs?.coerceIn(0, durationMs.takeIf { it > 0 } ?: Int.MAX_VALUE) ?: 0
+    val totalSeconds = remember(message.id, message.durationSec) {
+        message.durationSec?.takeIf { it > 0 } ?: (abs(message.id.hashCode()) % 38 + 12)
+    }
+    val totalMs = totalSeconds * 1000
+
+    var playing by remember(message.id) { mutableStateOf(false) }
+    var positionMs by remember(message.id) { mutableIntStateOf(0) }
+    var progress by remember(message.id) { mutableFloatStateOf(0f) }
+
+    // Позиция хранится в мс и переживает паузу: при повторном нажатии
+    // воспроизведение продолжается с того же места, а не с начала.
+    LaunchedEffect(playing, message.id) {
+        if (!playing) return@LaunchedEffect
+        val startedAt = SystemClock.elapsedRealtime()
+        val startPosition = positionMs.coerceAtMost(totalMs)
+        while (true) {
+            delay(50)
+            val elapsed = (SystemClock.elapsedRealtime() - startedAt).toInt()
+            val next = (startPosition + elapsed).coerceAtMost(totalMs)
+            positionMs = next
+            progress = if (totalMs > 0) next.toFloat() / totalMs.toFloat() else 1f
+            if (next >= totalMs) break
+        }
+        playing = false
+        positionMs = 0
+        progress = 0f
+    }
+
+    val durationLabel = if (positionMs > 0) {
+        (positionMs / 1000).asDuration().ifBlank { "0:00" }
     } else {
-        0
-    }
-    val progress = if (durationMs > 0) {
-        (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
-    val isPlaying = isActive && playback?.isPlaying == true
-    val isPreparing = isActive && playback?.isPreparing == true
-    val labelSeconds = when {
-        isActive && positionMs > 0 -> positionMs / 1000
-        durationMs > 0 -> durationMs / 1000
-        else -> 0
-    }
-    val durationLabel = when {
-        durationMs > 0 || (isActive && positionMs > 0) ->
-            labelSeconds.asDuration().ifBlank { "0:00" }
-        else -> "…"
+        totalSeconds.asDuration()
     }
 
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1358,29 +1234,28 @@ private fun VoiceMessageContent(
                     if (isMine) Color.White.copy(alpha = 0.22f)
                     else MaterialTheme.colorScheme.primaryContainer
                 )
-                .clickable(enabled = !isPreparing, onClick = onToggle),
+                .clickable {
+                    if (!playing && positionMs >= totalMs) {
+                        positionMs = 0
+                        progress = 0f
+                    }
+                    playing = !playing
+                },
             contentAlignment = Alignment.Center
         ) {
-            if (isPreparing) {
-                KhProgressBar(size = 18.dp, color = color)
-            } else {
-                Icon(
-                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (isPlaying) "Пауза" else "Воспроизвести",
-                    tint = color,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
+            Icon(
+                imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                contentDescription = if (playing) "Пауза" else "Воспроизвести",
+                tint = color,
+                modifier = Modifier.size(22.dp)
+            )
         }
         Spacer(Modifier.width(9.dp))
         KhVoiceWaveform(
-            amplitudes = meta?.amplitudes.orEmpty(),
             progress = progress,
-            playedColor = color,
-            trackColor = color.copy(alpha = 0.35f),
-            onSeek = { fraction -> onSeek(fraction) },
+            color = color,
             modifier = Modifier
-                .width(148.dp)
+                .width(158.dp)
                 .height(28.dp)
         )
         Spacer(Modifier.width(8.dp))
@@ -1390,76 +1265,6 @@ private fun VoiceMessageContent(
             fontSize = 10.sp,
             fontWeight = FontWeight.Medium
         )
-    }
-}
-
-private fun formatRecordingTime(elapsedMs: Long): String {
-    val totalSeconds = (elapsedMs / 1000).coerceAtLeast(0L)
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    return "%d:%02d".format(minutes, seconds)
-}
-
-@Composable
-private fun VoiceRecordingBar(
-    elapsedMs: Long,
-    amplitudes: List<Float>,
-    onCancel: () -> Unit,
-    onSend: () -> Unit
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 14.dp
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            KhIconBubble(
-                icon = Icons.Rounded.Close,
-                contentDescription = "Отменить запись",
-                onClick = onCancel,
-                size = 44.dp,
-                container = MaterialTheme.colorScheme.surfaceVariant,
-                tint = MaterialTheme.colorScheme.error
-            )
-            Spacer(Modifier.width(8.dp))
-            Box(
-                modifier = Modifier
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFFE53935))
-            )
-            Spacer(Modifier.width(8.dp))
-            KhLiveVoiceWaveform(
-                amplitudes = amplitudes,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(32.dp),
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = formatRecordingTime(elapsedMs),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(Modifier.width(8.dp))
-            KhIconBubble(
-                icon = Icons.Default.Send,
-                contentDescription = "Отправить голосовое",
-                onClick = onSend,
-                size = 44.dp,
-                container = MaterialTheme.colorScheme.primary,
-                tint = MaterialTheme.colorScheme.onPrimary
-            )
-        }
     }
 }
 
@@ -1516,12 +1321,10 @@ private fun ChatInputBar(
     editing: Message?,
     isSending: Boolean,
     isUploading: Boolean,
-    isUploadingVoice: Boolean,
     uploadingFileName: String?,
     onDraftChange: (String) -> Unit,
     onSend: () -> Unit,
     onCancelReply: () -> Unit,
-    onMicClick: () -> Unit,
     onPickImage: () -> Unit,
     onAttach: () -> Unit
 ) {
@@ -1579,19 +1382,6 @@ private fun ChatInputBar(
             Spacer(Modifier.width(4.dp))
 
             KhIconBubble(
-                icon = Icons.Rounded.Mic,
-                contentDescription = "Записать голосовое",
-                onClick = {
-                    if (!isSending && !isUploading && !isUploadingVoice) onMicClick()
-                },
-                size = 44.dp,
-                container = MaterialTheme.colorScheme.surfaceVariant,
-                tint = MaterialTheme.colorScheme.primary
-            )
-
-            Spacer(Modifier.width(4.dp))
-
-            KhIconBubble(
                 icon = Icons.Default.Image,
                 contentDescription = "Отправить изображение",
                 onClick = onPickImage,
@@ -1608,10 +1398,10 @@ private fun ChatInputBar(
                 modifier = Modifier.weight(1f),
                 placeholder = {
                     Text(
-                        text = when {
-                            isUploadingVoice -> "Отправка голосового…"
-                            isUploading -> "Загрузка ${uploadingFileName ?: "файла"}…"
-                            else -> "Сообщение…"
+                        text = if (isUploading) {
+                            "Загрузка ${uploadingFileName ?: "файла"}…"
+                        } else {
+                            "Сообщение…"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1657,10 +1447,7 @@ private fun ChatInputBar(
                             )
                         }
                     )
-                    .clickable(
-                        enabled = draft.isNotBlank() && !isSending && !isUploadingVoice,
-                        onClick = onSend
-                    ),
+                    .clickable(enabled = draft.isNotBlank() && !isSending, onClick = onSend),
                 contentAlignment = Alignment.Center
             ) {
                 if (isSending) {

@@ -4,10 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
-import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -51,8 +48,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,12 +62,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.khlink.core.common.asDuration
 import com.example.khlink.core.designsystem.components.KhAvatar
@@ -91,62 +82,64 @@ private val CallBackground = Brush.verticalGradient(
 fun CallScreen(
     onClose: () -> Unit,
     autoAnswer: Boolean = false,
+    onAnswered: () -> Unit = {},
     viewModel: CallViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val latestState by rememberUpdatedState(state)
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
 
     val eglBase = remember { EglBase.create() }
     DisposableEffect(eglBase) {
         onDispose { runCatching { eglBase.release() } }
     }
 
-    var hasRequestedPermissions by rememberSaveable { mutableStateOf(false) }
-    var pendingForAnswer by remember { mutableStateOf(false) }
+    // Окно звонка: экран не гаснет, входящий звонок показывается поверх блокировки
+    // и будит экран, а при уходе с экрана звонка флаги снимаются.
+    val activity = remember(context) { context.findActivity() }
+    DisposableEffect(activity, state.isIncoming) {
+        if (activity != null) {
+            CallWindowController.onCallScreenEntered(activity, state.isIncoming)
+        }
+        onDispose {
+            if (activity != null) {
+                CallWindowController.onCallScreenLeft(activity)
+            }
+        }
+    }
+    LaunchedEffect(activity, state.phase) {
+        if (state.phase == CallPhase.CONNECTING || state.phase == CallPhase.CONNECTED) {
+            activity?.let(CallWindowController::dismissKeyguard)
+            onAnswered()
+        }
+    }
 
+    val permissions = remember(state.isVideo) {
+        if (state.isVideo) {
+            arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+        } else {
+            arrayOf(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    var pendingAnswer by remember { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
-        val required = callPermissions(latestState.isVideo)
-        val granted = required.all { permission ->
+        val granted = permissions.all { permission ->
             result[permission] == true ||
                 ContextCompat.checkSelfPermission(context, permission) ==
                 PackageManager.PERMISSION_GRANTED
         }
         if (granted) {
-            viewModel.onIntent(CallIntent.PermissionsGranted(forAnswer = pendingForAnswer))
+            if (pendingAnswer) {
+                pendingAnswer = false
+                viewModel.onIntent(CallIntent.Answer)
+            } else {
+                viewModel.onIntent(CallIntent.Ready)
+            }
         } else {
-            val activity = context.findActivity()
-            val permanentlyDenied = hasRequestedPermissions &&
-                activity != null &&
-                required.any { permission ->
-                    ContextCompat.checkSelfPermission(context, permission) !=
-                        PackageManager.PERMISSION_GRANTED &&
-                        !ActivityCompat.shouldShowRequestPermissionRationale(
-                            activity,
-                            permission
-                        )
-                }
-            hasRequestedPermissions = true
-            viewModel.onIntent(
-                CallIntent.PermissionsDenied(
-                    forAnswer = pendingForAnswer,
-                    permanentlyDenied = permanentlyDenied
-                )
-            )
-        }
-    }
-
-    // Запрашивает разрешения или сразу продолжает звонок, если они уже выданы.
-    val requestPermissions: (Boolean) -> Unit = { forAnswer ->
-        pendingForAnswer = forAnswer
-        val required = callPermissions(latestState.isVideo)
-        if (hasCallPermissions(context, required)) {
-            viewModel.onIntent(CallIntent.PermissionsGranted(forAnswer = forAnswer))
-        } else {
-            permissionLauncher.launch(required)
+            pendingAnswer = false
+            viewModel.onIntent(CallIntent.PermissionsDenied)
         }
     }
 
@@ -154,15 +147,6 @@ fun CallScreen(
         viewModel.effects.collect { effect ->
             when (effect) {
                 CallEffect.Close -> onClose()
-                CallEffect.OpenSettings -> {
-                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                        data = Uri.parse("package:${context.packageName}")
-                        if (context !is Activity) {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                    }
-                    runCatching { context.startActivity(intent) }
-                }
                 is CallEffect.ShowNotice ->
                     Toast.makeText(context, effect.message, Toast.LENGTH_SHORT).show()
             }
@@ -170,55 +154,29 @@ fun CallScreen(
     }
 
     LaunchedEffect(Unit) {
-        if (!state.isIncoming &&
-            state.phase == CallPhase.PREPARING &&
-            !state.permissionsDenied
-        ) {
-            requestPermissions(false)
+        if (!state.isIncoming) {
+            if (hasCallPermissions(context, permissions)) {
+                viewModel.onIntent(CallIntent.Ready)
+            } else {
+                permissionLauncher.launch(permissions)
+            }
         }
     }
 
     // Действие «Ответить» из уведомления о входящем звонке: сразу запрашиваем
     // разрешения и подключаемся без дополнительного нажатия на экране звонка.
-    LaunchedEffect(autoAnswer, state.isIncoming, state.phase, state.permissionsDenied) {
-        if (autoAnswer &&
-            state.isIncoming &&
-            state.phase == CallPhase.INCOMING &&
-            !state.permissionsDenied
-        ) {
-            requestPermissions(true)
-        }
-    }
-
-    // После возврата из системных настроек повторно проверяем разрешения.
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                val current = latestState
-                if (current.permissionsDenied &&
-                    hasCallPermissions(context, callPermissions(current.isVideo))
-                ) {
-                    viewModel.onIntent(
-                        CallIntent.PermissionsGranted(
-                            forAnswer = current.permissionsForAnswer
-                        )
-                    )
-                }
+    LaunchedEffect(autoAnswer, state.isIncoming, state.phase) {
+        if (autoAnswer && state.isIncoming && state.phase == CallPhase.INCOMING) {
+            if (hasCallPermissions(context, permissions)) {
+                viewModel.onIntent(CallIntent.Answer)
+            } else {
+                pendingAnswer = true
+                permissionLauncher.launch(permissions)
             }
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     BackHandler {
-        if (state.permissionsDenied) {
-            if (state.isIncoming) {
-                viewModel.onIntent(CallIntent.Decline)
-            } else {
-                viewModel.onIntent(CallIntent.End)
-            }
-            return@BackHandler
-        }
         when (state.phase) {
             CallPhase.CONNECTED, CallPhase.CONNECTING, CallPhase.PREPARING -> {
                 if (state.isIncoming && state.phase == CallPhase.PREPARING) {
@@ -238,210 +196,67 @@ fun CallScreen(
             .fillMaxSize()
             .background(CallBackground)
     ) {
-        if (state.permissionsDenied) {
-            CallPermissionsContent(
+        when (state.phase) {
+            CallPhase.INCOMING -> IncomingCallContent(
                 state = state,
-                onAllow = { requestPermissions(state.permissionsForAnswer) },
-                onCheck = {
-                    val required = callPermissions(state.isVideo)
-                    if (hasCallPermissions(context, required)) {
-                        viewModel.onIntent(
-                            CallIntent.PermissionsGranted(
-                                forAnswer = state.permissionsForAnswer
-                            )
-                        )
+                onAnswer = {
+                    if (hasCallPermissions(context, permissions)) {
+                        viewModel.onIntent(CallIntent.Answer)
                     } else {
-                        Toast.makeText(
-                            context,
-                            "Разрешение ещё не выдано",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        pendingAnswer = true
+                        permissionLauncher.launch(permissions)
                     }
                 },
-                onOpenSettings = { viewModel.onIntent(CallIntent.OpenSettings) },
-                onCancel = {
-                    if (state.isIncoming) {
-                        viewModel.onIntent(CallIntent.Decline)
+                onDecline = { viewModel.onIntent(CallIntent.Decline) }
+            )
+
+            CallPhase.PREPARING, CallPhase.CONNECTING -> ConnectingCallContent(
+                state = state,
+                onCancel = { viewModel.onIntent(CallIntent.End) }
+            )
+
+            CallPhase.CONNECTED -> ConnectedCallContent(
+                state = state,
+                eglBase = eglBase,
+                onIntent = viewModel::onIntent
+            )
+
+            CallPhase.ENDED -> EndedCallContent(
+                state = state,
+                onClose = onClose
+            )
+
+            CallPhase.ERROR -> ErrorCallContent(
+                state = state,
+                onRetry = {
+                    if (hasCallPermissions(context, permissions)) {
+                        viewModel.onIntent(CallIntent.Retry)
+                        if (!state.isIncoming) viewModel.onIntent(CallIntent.Ready)
                     } else {
-                        viewModel.onIntent(CallIntent.End)
+                        permissionLauncher.launch(permissions)
                     }
+                },
+                onClose = {
+                    viewModel.onIntent(CallIntent.End)
+                    onClose()
                 }
             )
-        } else {
-            when (state.phase) {
-                CallPhase.INCOMING -> IncomingCallContent(
-                    state = state,
-                    onAnswer = { requestPermissions(true) },
-                    onDecline = { viewModel.onIntent(CallIntent.Decline) }
-                )
-
-                CallPhase.PREPARING, CallPhase.CONNECTING -> ConnectingCallContent(
-                    state = state,
-                    onCancel = { viewModel.onIntent(CallIntent.End) }
-                )
-
-                CallPhase.CONNECTED -> ConnectedCallContent(
-                    state = state,
-                    eglBase = eglBase,
-                    onIntent = viewModel::onIntent
-                )
-
-                CallPhase.ENDED -> EndedCallContent(
-                    state = state,
-                    onClose = onClose
-                )
-
-                CallPhase.ERROR -> ErrorCallContent(
-                    state = state,
-                    onRetry = {
-                        viewModel.onIntent(CallIntent.Retry)
-                        requestPermissions(state.isIncoming)
-                    },
-                    onClose = {
-                        viewModel.onIntent(CallIntent.End)
-                        onClose()
-                    }
-                )
-            }
         }
     }
 }
-
-private fun callPermissions(video: Boolean): Array<String> =
-    if (video) {
-        arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
-    } else {
-        arrayOf(Manifest.permission.RECORD_AUDIO)
-    }
 
 private fun hasCallPermissions(context: Context, permissions: Array<String>): Boolean =
     permissions.all { permission ->
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
     }
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
-}
-
-@Composable
-private fun CallPermissionsContent(
-    state: CallUiState,
-    onAllow: () -> Unit,
-    onCheck: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onCancel: () -> Unit
-) {
-    val access = if (state.isVideo) "микрофону и камере" else "микрофону"
-    val reason = if (state.permissionsForAnswer) {
-        "Чтобы ответить на звонок, разрешите доступ к $access."
-    } else {
-        "Чтобы позвонить, разрешите доступ к $access."
+private fun Context.findActivity(): Activity? {
+    var current: Context? = this
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
     }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        KhAvatar(
-            name = state.title,
-            url = state.avatarUrl,
-            size = 104.dp,
-            gradient = KhLinkGradients.aurora,
-            borderColor = Color.White.copy(alpha = 0.25f)
-        )
-        Spacer(Modifier.height(20.dp))
-        Text(
-            text = "Нужны разрешения",
-            color = Color.White,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = reason,
-            color = Color.White.copy(alpha = 0.78f),
-            style = MaterialTheme.typography.bodyMedium,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(24.dp))
-        if (state.permissionsPermanentlyDenied) {
-            Text(
-                text = "Доступ отключён в настройках приложения. Откройте настройки, " +
-                    "включите разрешения и вернитесь на этот экран.",
-                color = Color.White.copy(alpha = 0.65f),
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center
-            )
-            Spacer(Modifier.height(16.dp))
-            PermissionActionButton(
-                text = "Открыть настройки",
-                primary = true,
-                onClick = onOpenSettings
-            )
-            Spacer(Modifier.height(10.dp))
-            PermissionActionButton(
-                text = "Проверить разрешения",
-                primary = false,
-                onClick = onCheck
-            )
-        } else {
-            PermissionActionButton(
-                text = "Разрешить",
-                primary = true,
-                onClick = onAllow
-            )
-            Spacer(Modifier.height(10.dp))
-            PermissionActionButton(
-                text = "Открыть настройки",
-                primary = false,
-                onClick = onOpenSettings
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        PermissionActionButton(
-            text = if (state.isIncoming) "Отклонить" else "Отменить",
-            primary = false,
-            danger = true,
-            onClick = onCancel
-        )
-    }
-}
-
-@Composable
-private fun PermissionActionButton(
-    text: String,
-    primary: Boolean,
-    danger: Boolean = false,
-    onClick: () -> Unit
-) {
-    val background = when {
-        danger -> Color(0xFFE11D48)
-        primary -> Color(0xFF4A3AFF)
-        else -> Color.White.copy(alpha = 0.16f)
-    }
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(52.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(background)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            color = Color.White,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold
-        )
-    }
+    return null
 }
 
 @Composable

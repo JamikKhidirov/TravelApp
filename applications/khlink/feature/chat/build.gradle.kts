@@ -49,5 +49,4 @@ dependencies {
     implementation(project(":applications:khlink:core:common"))
     implementation(project(":applications:khlink:core:domain"))
     implementation(project(":applications:khlink:core:designsystem"))
-    implementation(project(":applications:khlink:core:media"))
 }

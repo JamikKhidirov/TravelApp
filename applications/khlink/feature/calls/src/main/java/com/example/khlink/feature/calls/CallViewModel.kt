@@ -80,10 +80,7 @@ class CallViewModel @Inject constructor(
     fun onIntent(intent: CallIntent) {
         when (intent) {
             CallIntent.Ready -> {
-                val state = _uiState.value
-                if (!state.isIncoming && state.phase == CallPhase.PREPARING &&
-                    !state.permissionsDenied
-                ) {
+                if (!_uiState.value.isIncoming && _uiState.value.phase == CallPhase.PREPARING) {
                     connect()
                 }
             }
@@ -110,44 +107,7 @@ class CallViewModel @Inject constructor(
                 }
             }
 
-            is CallIntent.PermissionsDenied -> _uiState.update {
-                it.copy(
-                    permissionsDenied = true,
-                    permissionsPermanentlyDenied = intent.permanentlyDenied,
-                    permissionsForAnswer = intent.forAnswer,
-                    error = null
-                )
-            }
-
-            is CallIntent.PermissionsGranted -> onPermissionsGranted(intent.forAnswer)
-
-            CallIntent.OpenSettings -> _effects.tryEmit(CallEffect.OpenSettings)
-        }
-    }
-
-    /**
-     * Разрешения выданы (в диалоге или после возврата из настроек):
-     * снимаем экран разрешений и продолжаем подключение/ответ.
-     */
-    private fun onPermissionsGranted(forAnswer: Boolean) {
-        _uiState.update {
-            it.copy(
-                permissionsDenied = false,
-                permissionsPermanentlyDenied = false,
-                permissionsForAnswer = forAnswer
-            )
-        }
-        val state = _uiState.value
-        if (state.phase == CallPhase.ERROR) {
-            val resetPhase = if (forAnswer) CallPhase.INCOMING else {
-                if (state.isIncoming) CallPhase.INCOMING else CallPhase.PREPARING
-            }
-            _uiState.update { it.copy(phase = resetPhase, error = null) }
-        }
-        if (forAnswer) {
-            onIntent(CallIntent.Answer)
-        } else {
-            onIntent(CallIntent.Ready)
+            CallIntent.PermissionsDenied -> fail("Нет доступа к микрофону или камере")
         }
     }
 
@@ -359,17 +319,33 @@ class CallViewModel @Inject constructor(
         if (finishing) return
         finishing = true
         stopTimer()
+        connectJob?.cancel()
+        mediaClient.disconnect()
         val wasIncoming = _uiState.value.isIncoming
-        viewModelScope.launch {
-            if (endOnServer) {
-                // Отклонение входящего: сервер вернёт 403, это нормально.
-                runCatching { endCallUseCase(callId) }
-            }
-            connectJob?.cancel()
-            mediaClient.disconnect()
+
+        // Отклонение входящего: серверный end для получателя обычно возвращает 403,
+        // поэтому не держим экран и рингтон в ожидании ответа — закрываем сразу.
+        if (wasIncoming && emitClose) {
             _uiState.update {
                 it.copy(
-                    phase = if (wasIncoming && emitClose) CallPhase.ENDED else CallPhase.ENDED,
+                    phase = CallPhase.ENDED,
+                    participants = emptyList(),
+                    localVideoTrack = null
+                )
+            }
+            if (endOnServer) {
+                viewModelScope.launch { runCatching { endCallUseCase(callId) } }
+            }
+            _effects.tryEmit(CallEffect.Close)
+            return
+        }
+        viewModelScope.launch {
+            if (endOnServer) {
+                runCatching { endCallUseCase(callId) }
+            }
+            _uiState.update {
+                it.copy(
+                    phase = CallPhase.ENDED,
                     participants = emptyList(),
                     localVideoTrack = null
                 )
