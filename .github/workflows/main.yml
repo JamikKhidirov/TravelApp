@@ -4,11 +4,26 @@ on:
   push:
     branches: [ "main", "master" ]
   workflow_dispatch:
+    inputs:
+      base_url:
+        description: 'khLink backend base URL baked into the APK'
+        required: false
+        default: 'http://192.168.31.15:8080/'
+      send_to_telegram:
+        description: 'Send the built APKs to Telegram'
+        type: boolean
+        default: true
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   VERSION_NAME: "1.0.${{ github.run_number }}"
   VERSION_CODE: "${{ github.run_number }}"
-  GRADLE_OPTS: "-Dorg.gradle.parallel=true -Dorg.gradle.caching=true"
+  GRADLE_OPTS: "-Dorg.gradle.parallel=true -Dorg.gradle.caching=true -Dorg.gradle.daemon=false -Xmx4g -XX:MaxMetaspaceSize=1g -XX:+HeapDumpOnOutOfMemoryError"
+  # Telegram Bot API limit for documents (50 MB)
+  MAX_APK_BYTES: "50000000"
 
 jobs:
   test:
@@ -25,6 +40,8 @@ jobs:
 
       - name: Setup Gradle Cache
         uses: gradle/actions/setup-gradle@v3
+        with:
+          cache-read-only: false
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
@@ -36,11 +53,22 @@ jobs:
   build:
     needs: test
     runs-on: ubuntu-latest
+    env:
+      BASE_URL: ${{ github.event.inputs.base_url || vars.KHLINK_BASE_URL || 'http://192.168.31.15:8080/' }}
+    outputs:
+      travelapp_apk_path: ${{ steps.prepare_apks.outputs.travelapp_apk_path }}
+      travelapp_size_mb: ${{ steps.prepare_apks.outputs.travelapp_size_mb }}
+      khlink_apk_path: ${{ steps.prepare_apks.outputs.khlink_apk_path }}
+      khlink_size_mb: ${{ steps.prepare_apks.outputs.khlink_size_mb }}
+      commit_title: ${{ steps.meta.outputs.commit_title }}
+      commit_body: ${{ steps.meta.outputs.commit_body }}
+      commit_author: ${{ steps.meta.outputs.commit_author }}
+      commit_hash: ${{ steps.meta.outputs.commit_hash }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # Позволяет читать историю коммитов
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -50,53 +78,131 @@ jobs:
 
       - name: Setup Gradle Cache
         uses: gradle/actions/setup-gradle@v3
+        with:
+          cache-read-only: false
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Extract Commit Information
+      - name: Extract commit info
+        id: meta
+        shell: bash
         run: |
           mkdir -p meta
-          echo "COMMIT_TITLE=$(git log -1 --format='%s')" >> meta/commit_info.txt
-          echo "COMMIT_BODY<<EOF" >> meta/commit_info.txt
-          git log -1 --format='%b' >> meta/commit_info.txt
-          echo "EOF" >> meta/commit_info.txt
+          COMMIT_TITLE=$(git log -1 --format='%s' | cut -c 1-200)
+          COMMIT_AUTHOR=$(git log -1 --format='%an')
+          COMMIT_HASH=$(git rev-parse --short HEAD)
+          git log -1 --format='%b' > meta/commit_body.txt
 
-      - name: Build Release APKs
+          {
+            echo "COMMIT_TITLE=$COMMIT_TITLE"
+            echo "COMMIT_AUTHOR=$COMMIT_AUTHOR"
+            echo "COMMIT_HASH=$COMMIT_HASH"
+          } >> "$GITHUB_ENV"
+
+          {
+            echo "commit_title=$COMMIT_TITLE"
+            echo "commit_author=$COMMIT_AUTHOR"
+            echo "commit_hash=$COMMIT_HASH"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build TravelApp & khLink Release APKs
+        shell: bash
         run: |
-          ./gradlew assembleRelease \
-            -PversionCode=${{ env.VERSION_CODE }} \
-            -PversionName="${{ env.VERSION_NAME }}"
+          set -o pipefail
+          ./gradlew \
+            :applications:TravelApp:assembleRelease \
+            :applications:khlink:assembleRelease \
+            -PversionCode="${VERSION_CODE}" \
+            -PversionName="${VERSION_NAME}" \
+            -Pkhlink.baseUrl="${BASE_URL}" \
+            --stacktrace 2>&1 | tee build_output.log
 
-      - name: Prepare APK Artifacts
+      - name: Prepare APKs, verify khLink R8 and check 50 MB limit
+        id: prepare_apks
+        shell: bash
         run: |
           mkdir -p apks_to_send
-          cp applications/TravelApp/build/outputs/apk/release/*.apk apks_to_send/TravelApp_v${{ env.VERSION_NAME }}.apk || true
-          cp applications/TravelAdmin/build/outputs/apk/release/*.apk apks_to_send/TravelAdmin_v${{ env.VERSION_NAME }}.apk || true
 
-      - name: Upload APKs & Meta Artifacts
+          # 1. TravelApp
+          TRAVEL_DIR="applications/TravelApp/build/outputs/apk/release"
+          TRAVEL_APK=$(find "$TRAVEL_DIR" -maxdepth 1 -name "*.apk" | sort | head -n 1)
+          if [ -z "$TRAVEL_APK" ]; then
+            echo "::error::TravelApp release APK not found in $TRAVEL_DIR"
+            exit 1
+          fi
+          TRAVEL_TARGET="apks_to_send/TravelApp_v${VERSION_NAME}.apk"
+          cp "$TRAVEL_APK" "$TRAVEL_TARGET"
+          TRAVEL_BYTES=$(stat -c%s "$TRAVEL_TARGET")
+          TRAVEL_MB=$(awk -v b="$TRAVEL_BYTES" 'BEGIN { printf "%.2f", b / 1048576 }')
+          echo "travelapp_apk_path=$TRAVEL_TARGET" >> "$GITHUB_OUTPUT"
+          echo "travelapp_size_mb=$TRAVEL_MB" >> "$GITHUB_OUTPUT"
+          ls -lh "$TRAVEL_TARGET"
+
+          # 2. khLink
+          KHLINK_DIR="applications/khlink/build/outputs/apk/release"
+          KHLINK_APK=$(find "$KHLINK_DIR" -maxdepth 1 -name "*.apk" | sort | head -n 1)
+          if [ -z "$KHLINK_APK" ]; then
+            echo "::error::khLink release APK not found in $KHLINK_DIR"
+            exit 1
+          fi
+          MAPPING_FILE="applications/khlink/build/outputs/mapping/release/mapping.txt"
+          if [ ! -s "$MAPPING_FILE" ]; then
+            echo "::error::R8 mapping.txt not found. khLink release must be minified (isMinifyEnabled = true)."
+            exit 1
+          fi
+          KHLINK_TARGET="apks_to_send/khLink_v${VERSION_NAME}.apk"
+          cp "$KHLINK_APK" "$KHLINK_TARGET"
+          KHLINK_BYTES=$(stat -c%s "$KHLINK_TARGET")
+          KHLINK_MB=$(awk -v b="$KHLINK_BYTES" 'BEGIN { printf "%.2f", b / 1048576 }')
+          echo "khlink_apk_path=$KHLINK_TARGET" >> "$GITHUB_OUTPUT"
+          echo "khlink_size_mb=$KHLINK_MB" >> "$GITHUB_OUTPUT"
+          ls -lh "$KHLINK_TARGET"
+          echo "R8 mapping: $(du -h "$MAPPING_FILE" | cut -f1)"
+
+          if [ "$KHLINK_BYTES" -ge "$MAX_APK_BYTES" ]; then
+            echo "::error::khLink APK is ${KHLINK_MB} MB, which exceeds the 50 MB Telegram limit."
+            exit 1
+          fi
+
+      - name: Upload APK & Meta Artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: android-build-data
+          name: android-build-data-${{ env.VERSION_NAME }}
           path: |
             apks_to_send/
             meta/
-          retention-days: 1
+          retention-days: 7
+
+      - name: Upload khLink R8 mapping
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: khLink-mapping-${{ env.VERSION_NAME }}
+          path: applications/khlink/build/outputs/mapping/release/mapping.txt
+          retention-days: 14
+
+      - name: Save build_output.log for failure alerts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-error-log-${{ env.VERSION_NAME }}
+          path: build_output.log
+          retention-days: 3
 
   send:
     needs: build
+    if: ${{ !cancelled() && (github.event.inputs.send_to_telegram != 'false') }}
     runs-on: ubuntu-latest
     steps:
       - name: Download Build Artifacts
         uses: actions/download-artifact@v4
         with:
-          name: android-build-data
-
-      - name: Load Commit Info to Environment
-        run: |
-          cat meta/commit_info.txt >> $GITHUB_ENV
+          name: android-build-data-${{ env.VERSION_NAME }}
 
       - name: Send TravelApp to Telegram
+        if: needs.build.result == 'success'
         uses: appleboy/telegram-action@master
         continue-on-error: true
         with:
@@ -104,34 +210,66 @@ jobs:
           token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           format: markdown
           message: |
-            📱 **TravelApp (Release)**
-            
-            📌 **Версия:** `${{ env.VERSION_NAME }}` (Сборка #${{ env.VERSION_CODE }})
-            👤 **Автор:** `${{ github.actor }}`
-            
-            📝 **Коммит:**
-            _${{ env.COMMIT_TITLE }}_
-            
-            📄 **Описание:**
-            ${{ env.COMMIT_BODY }}
-          document: apks_to_send/TravelApp_v${{ env.VERSION_NAME }}.apk
+            📱 *TravelApp (Release)*
 
-      - name: Send TravelAdmin to Telegram
-        uses: appleboy/telegram-action@master
+            📌 *Версия:* `${{ env.VERSION_NAME }}` (Сборка #${{ env.VERSION_CODE }})
+            📦 *Размер:* `${{ needs.build.outputs.travelapp_size_mb }} MB`
+            👤 *Автор:* `${{ needs.build.outputs.commit_author }}`
+            📝 *Коммит:* `${{ needs.build.outputs.commit_hash }}` — _${{ needs.build.outputs.commit_title }}_
+          document: ${{ needs.build.outputs.travelapp_apk_path }}
+
+      - name: Send khLink to Telegram
+        if: needs.build.result == 'success'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          APK_PATH: ${{ needs.build.outputs.khlink_apk_path }}
+          APK_SIZE: ${{ needs.build.outputs.khlink_size_mb }}
+          COMMIT_AUTHOR: ${{ needs.build.outputs.commit_author }}
+          COMMIT_HASH: ${{ needs.build.outputs.commit_hash }}
+          COMMIT_TITLE: ${{ needs.build.outputs.commit_title }}
+          BASE_URL: ${{ github.event.inputs.base_url || vars.KHLINK_BASE_URL || 'http://192.168.31.15:8080/' }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "::error::Add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID to GitHub Actions secrets."
+            exit 1
+          fi
+
+          CAPTION="khLink Release APK (R8)
+          Version: ${VERSION_NAME} (#${VERSION_CODE})
+          Branch: ${GITHUB_REF_NAME}
+          Size: ${APK_SIZE} MB (limit 50 MB)
+          Author: ${COMMIT_AUTHOR}
+          Commit: ${COMMIT_HASH} - ${COMMIT_TITLE}
+          API: ${BASE_URL}
+          Run: ${RUN_URL}"
+
+          curl --fail-with-body -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
+            -F "chat_id=${TELEGRAM_CHAT_ID}" \
+            -F "document=@${APK_PATH}" \
+            -F "caption=${CAPTION}"
+
+      - name: Notify Telegram on build failure
+        if: needs.build.result == 'failure'
         continue-on-error: true
-        with:
-          to: ${{ secrets.TELEGRAM_CHAT_ID }}
-          token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          format: markdown
-          message: |
-            🛠 **TravelAdmin (Release)**
-            
-            📌 **Версия:** `${{ env.VERSION_NAME }}` (Сборка #${{ env.VERSION_CODE }})
-            👤 **Автор:** `${{ github.actor }}`
-            
-            📝 **Коммит:**
-            _${{ env.COMMIT_TITLE }}_
-            
-            📄 **Описание:**
-            ${{ env.COMMIT_BODY }}
-          document: apks_to_send/TravelAdmin_v${{ env.VERSION_NAME }}.apk
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "Telegram secrets are not configured; skipping failure notification."
+            exit 0
+          fi
+
+          MSG="Android CI/CD build failed
+          Version: ${VERSION_NAME} (#${VERSION_CODE})
+          Branch: ${GITHUB_REF_NAME}
+          Actor: ${{ github.actor }}
+          Commit: ${{ github.sha }}
+          Logs: ${RUN_URL}"
+
+          curl --fail-with-body -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=${MSG}"
