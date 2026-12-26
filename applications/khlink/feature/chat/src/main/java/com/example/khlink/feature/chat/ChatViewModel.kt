@@ -5,9 +5,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.khlink.core.common.KhResult
 import com.example.khlink.core.common.asLastSeen
+import com.example.khlink.core.media.player.VoicePlayer
+import com.example.khlink.core.media.recorder.VoiceRecorder
+import com.example.khlink.core.media.recorder.VoiceRecording
 import com.example.khlink.core.domain.model.Chat
 import com.example.khlink.core.domain.model.Message
 import com.example.khlink.core.domain.model.MessageType
+import com.example.khlink.core.domain.model.UserPresence
+import com.example.khlink.core.domain.model.toggleReaction
 import com.example.khlink.core.domain.realtime.RealtimeService
 import com.example.khlink.core.domain.repository.AuthRepository
 import com.example.khlink.core.domain.usecase.DeleteMessageForAllUseCase
@@ -16,14 +21,17 @@ import com.example.khlink.core.domain.usecase.EditMessageUseCase
 import com.example.khlink.core.domain.usecase.GetChatUseCase
 import com.example.khlink.core.domain.usecase.GetMessagesUseCase
 import com.example.khlink.core.domain.usecase.MarkChatReadUseCase
+import com.example.khlink.core.domain.usecase.ObservePresenceUseCase
 import com.example.khlink.core.domain.usecase.PinMessageUseCase
 import com.example.khlink.core.domain.usecase.ReactMessageUseCase
+import com.example.khlink.core.domain.usecase.RefreshPresenceUseCase
 import com.example.khlink.core.domain.usecase.RemoveReactionUseCase
 import com.example.khlink.core.domain.usecase.SendMediaMessageUseCase
 import com.example.khlink.core.domain.usecase.SendMessageUseCase
 import com.example.khlink.core.domain.usecase.StartCallUseCase
 import com.example.khlink.core.domain.usecase.TypingUseCase
 import com.example.khlink.core.domain.usecase.UploadMediaUseCase
+import com.example.khlink.feature.chat.domain.VoiceMetadataRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -34,6 +42,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
 data class ChatUiState(
@@ -54,6 +67,13 @@ data class ChatUiState(
     val peerTyping: Boolean = false,
     val isRealtimeOnline: Boolean = false,
     val isCallStarting: Boolean = false,
+    val isRecording: Boolean = false,
+    val recordingElapsedMs: Long = 0L,
+    val liveAmplitudes: List<Float> = emptyList(),
+    val isUploadingVoice: Boolean = false,
+    val voiceMeta: Map<String, VoiceMetadataUi> = emptyMap(),
+    val voicePlayback: VoicePlaybackUi = VoicePlaybackUi(),
+    val presence: Map<String, UserPresence> = emptyMap(),
     val error: String? = null
 ) {
     val headerTitle: String
@@ -70,7 +90,9 @@ data class ChatUiState(
         get() = chat?.displayAvatar(currentUserId) ?: fallbackAvatar
 
     val peerOnline: Boolean
-        get() = chat?.peer(currentUserId)?.isOnline == true
+        get() = chat?.peer(currentUserId)?.let { peer ->
+            presence[peer.id]?.isOnline ?: peer.isOnline
+        } == true
 
     val headerStatus: String
         get() = when {
@@ -81,7 +103,11 @@ data class ChatUiState(
             }
 
             peerOnline -> "в сети"
-            else -> chat?.peer(currentUserId)?.lastSeen?.asLastSeen().orEmpty()
+            else -> {
+                val peer = chat?.peer(currentUserId)
+                val lastSeen = peer?.id?.let { presence[it]?.lastSeen } ?: peer?.lastSeen
+                lastSeen?.asLastSeen().orEmpty()
+            }
         }
 }
 
@@ -107,6 +133,11 @@ class ChatViewModel @Inject constructor(
     private val removeReactionUseCase: RemoveReactionUseCase,
     private val pinMessageUseCase: PinMessageUseCase,
     private val startCallUseCase: StartCallUseCase,
+    private val voiceRecorder: VoiceRecorder,
+    private val voicePlayer: VoicePlayer,
+    private val voiceMetadataRepository: VoiceMetadataRepository,
+    private val observePresenceUseCase: ObservePresenceUseCase,
+    private val refreshPresenceUseCase: RefreshPresenceUseCase,
     authRepository: AuthRepository,
     realtimeService: RealtimeService
 ) : ViewModel() {
@@ -135,6 +166,11 @@ class ChatViewModel @Inject constructor(
 
     /** ID сообщений, по которым уже отправлена отметка о прочтении. */
     private val markedReadIds = mutableSetOf<String>()
+
+    /** ID голосовых, для которых уже запущено асинхронное определение длительности. */
+    private val resolvingVoiceIds = mutableSetOf<String>()
+
+    private val localIdCounter = AtomicLong(0L)
 
     init {
         viewModelScope.launch {
@@ -214,6 +250,48 @@ class ChatViewModel @Inject constructor(
             }
         }
 
+        viewModelScope.launch {
+            combine(
+                voiceRecorder.isRecording,
+                voiceRecorder.progress
+            ) { recording, progress -> recording to progress }
+                .collect { (recording, progress) ->
+                    _uiState.update { state ->
+                        if (recording) {
+                            state.copy(
+                                isRecording = true,
+                                recordingElapsedMs = progress.elapsedMs,
+                                liveAmplitudes = progress.amplitudes
+                            )
+                        } else {
+                            state.copy(isRecording = false)
+                        }
+                    }
+                }
+        }
+
+        viewModelScope.launch {
+            voicePlayer.state.collect { playback ->
+                _uiState.update { state ->
+                    state.copy(
+                        voicePlayback = VoicePlaybackUi(
+                            messageId = playback.messageId,
+                            isPreparing = playback.isPreparing,
+                            isPlaying = playback.isPlaying,
+                            positionMs = playback.positionMs,
+                            durationMs = playback.durationMs
+                        )
+                    )
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            observePresenceUseCase().collect { map ->
+                _uiState.update { it.copy(presence = map) }
+            }
+        }
+
         load(showLoading = true)
     }
 
@@ -237,6 +315,12 @@ class ChatViewModel @Inject constructor(
             is ChatIntent.TogglePin -> togglePin(intent.message)
             is ChatIntent.StartCall -> startCall(intent.video)
             ChatIntent.DismissError -> _uiState.update { it.copy(error = null) }
+            ChatIntent.StartVoiceRecording -> startVoiceRecording()
+            ChatIntent.StopVoiceRecording -> stopVoiceRecording()
+            ChatIntent.CancelVoiceRecording -> cancelVoiceRecording()
+            is ChatIntent.ToggleVoicePlayback -> toggleVoicePlayback(intent.message)
+            is ChatIntent.SeekVoicePlayback -> seekVoicePlayback(intent.message, intent.fraction)
+            ChatIntent.StopVoicePlayback -> voicePlayer.stop()
         }
     }
 
@@ -291,7 +375,24 @@ class ChatViewModel @Inject constructor(
                             draft = "",
                             editing = null,
                             messages = current.messages.map { msg ->
-                                if (msg.id == editing.id) result.data else msg
+                                if (msg.id == editing.id) {
+                                    val fresh = result.data
+                                    fresh.copy(
+                                        createdAt = msg.createdAt ?: fresh.createdAt,
+                                        isRead = msg.isRead || fresh.isRead,
+                                        readBy = (fresh.readBy + msg.readBy).distinct(),
+                                        reactions = if (fresh.reactions.isEmpty()) {
+                                            msg.reactions
+                                        } else {
+                                            fresh.reactions
+                                        },
+                                        replyTo = fresh.replyTo ?: msg.replyTo,
+                                        replyPreview = fresh.replyPreview ?: msg.replyPreview,
+                                        isEdited = true
+                                    )
+                                } else {
+                                    msg
+                                }
                             }
                         )
                     }
@@ -304,9 +405,33 @@ class ChatViewModel @Inject constructor(
             return
         }
 
-        val replyId = state.replyTo?.id
+        val replyToSnapshot = state.replyTo
+        val replyId = replyToSnapshot?.id
+        val localId = nextLocalId()
+        val optimistic = Message(
+            id = localId,
+            chatId = chatId,
+            senderId = state.currentUserId.orEmpty(),
+            senderName = state.currentUserName.takeIf { it.isNotBlank() },
+            senderAvatar = state.currentUserAvatar,
+            type = MessageType.TEXT,
+            text = text,
+            replyTo = replyId,
+            replyPreview = replyPreviewFor(replyToSnapshot),
+            createdAt = nowIsoUtc(),
+            status = "sending",
+            isSending = true
+        )
         viewModelScope.launch {
-            _uiState.update { it.copy(isSending = true, draft = "", error = null) }
+            _uiState.update {
+                it.copy(
+                    isSending = true,
+                    draft = "",
+                    replyTo = null,
+                    error = null,
+                    messages = normalizeMessages(it.messages + optimistic)
+                )
+            }
 
             when (val result = sendMessageUseCase(chatId, text, replyTo = replyId)) {
                 is KhResult.Success -> {
@@ -318,11 +443,31 @@ class ChatViewModel @Inject constructor(
                         }
                     }
                     _uiState.update { current ->
+                        val old = current.messages.firstOrNull { it.id == localId }
+                        val replaced = sent.copy(
+                            createdAt = old?.createdAt ?: sent.createdAt,
+                            replyTo = sent.replyTo ?: old?.replyTo,
+                            replyPreview = sent.replyPreview ?: old?.replyPreview,
+                            isRead = (old?.isRead == true) || sent.isRead,
+                            readBy = (sent.readBy + old?.readBy.orEmpty()).distinct(),
+                            reactions = if (sent.reactions.isEmpty()) {
+                                old?.reactions.orEmpty()
+                            } else {
+                                sent.reactions
+                            },
+                            isSending = false,
+                            status = sent.status?.takeUnless {
+                                it.equals("sending", ignoreCase = true) ||
+                                    it.equals("pending", ignoreCase = true)
+                            } ?: "sent"
+                        )
                         current.copy(
                             isSending = false,
                             replyTo = null,
                             messages = normalizeMessages(
-                                current.messages.filterNot { it.id == sent.id } + sent
+                                current.messages.filterNot {
+                                    it.id == localId || it.id == sent.id
+                                } + replaced
                             )
                         )
                     }
@@ -332,6 +477,8 @@ class ChatViewModel @Inject constructor(
                     it.copy(
                         isSending = false,
                         draft = it.draft.ifBlank { text },
+                        replyTo = it.replyTo ?: replyToSnapshot,
+                        messages = it.messages.filterNot { item -> item.id == localId },
                         error = result.message
                     )
                 }
@@ -371,11 +518,35 @@ class ChatViewModel @Inject constructor(
             else -> state.draft.trim().ifBlank { fileName }
         }
         val safeName = fileName.ifBlank { "file" }
-        val replyId = state.replyTo?.id
+        val replyToSnapshot = state.replyTo
+        val replyId = replyToSnapshot?.id
+        val previousDraft = state.draft
+        val localId = nextLocalId()
+        val optimistic = Message(
+            id = localId,
+            chatId = chatId,
+            senderId = state.currentUserId.orEmpty(),
+            senderName = state.currentUserName.takeIf { it.isNotBlank() },
+            senderAvatar = state.currentUserAvatar,
+            type = messageType,
+            text = caption,
+            replyTo = replyId,
+            replyPreview = replyPreviewFor(replyToSnapshot),
+            createdAt = nowIsoUtc(),
+            status = "sending",
+            isSending = true
+        )
 
         viewModelScope.launch {
             _uiState.update {
-                it.copy(isUploading = true, uploadingFileName = safeName, error = null)
+                it.copy(
+                    isUploading = true,
+                    uploadingFileName = safeName,
+                    draft = "",
+                    replyTo = null,
+                    error = null,
+                    messages = normalizeMessages(it.messages + optimistic)
+                )
             }
 
             when (val uploadResult = uploadMediaUseCase(uploadType, safeName, mimeType, bytes)) {
@@ -383,6 +554,9 @@ class ChatViewModel @Inject constructor(
                     it.copy(
                         isUploading = false,
                         uploadingFileName = null,
+                        messages = it.messages.filterNot { item -> item.id == localId },
+                        draft = it.draft.ifBlank { previousDraft },
+                        replyTo = it.replyTo ?: replyToSnapshot,
                         error = uploadResult.message
                     )
                 }
@@ -401,6 +575,9 @@ class ChatViewModel @Inject constructor(
                             it.copy(
                                 isUploading = false,
                                 uploadingFileName = null,
+                                messages = it.messages.filterNot { item -> item.id == localId },
+                                draft = it.draft.ifBlank { previousDraft },
+                                replyTo = it.replyTo ?: replyToSnapshot,
                                 error = sendResult.message
                             )
                         }
@@ -413,13 +590,30 @@ class ChatViewModel @Inject constructor(
                                     message
                                 }
                             }
+                            val old = current.messages.firstOrNull { it.id == localId }
+                            val replaced = sent.copy(
+                                createdAt = old?.createdAt ?: sent.createdAt,
+                                replyTo = sent.replyTo ?: old?.replyTo,
+                                replyPreview = sent.replyPreview ?: old?.replyPreview,
+                                reactions = if (sent.reactions.isEmpty()) {
+                                    old?.reactions.orEmpty()
+                                } else {
+                                    sent.reactions
+                                },
+                                isSending = false,
+                                status = sent.status?.takeUnless {
+                                    it.equals("sending", ignoreCase = true) ||
+                                        it.equals("pending", ignoreCase = true)
+                                } ?: "sent"
+                            )
                             current.copy(
                                 isUploading = false,
                                 uploadingFileName = null,
                                 replyTo = null,
-                                draft = if (current.draft.trim() == caption) "" else current.draft,
                                 messages = normalizeMessages(
-                                    current.messages.filterNot { it.id == sent.id } + sent
+                                    current.messages.filterNot {
+                                        it.id == localId || it.id == sent.id
+                                    } + replaced
                                 )
                             )
                         }
@@ -444,18 +638,47 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun toggleReaction(message: Message, emoji: String) {
-        val me = _uiState.value.currentUserId
-        val mine = message.reactions.firstOrNull { it.emoji == emoji }
+        val state = _uiState.value
+        val me = state.currentUserId
+        val original = state.messages.firstOrNull { it.id == message.id } ?: message
+        if (original.isSending || original.id.startsWith("local-")) return
+        val mine = original.reactions.firstOrNull { it.emoji == emoji }
             ?.users?.contains(me) == true
+        val optimisticReactions = original.reactions.toggleReaction(emoji, me)
+
+        _uiState.update { current ->
+            current.copy(
+                messages = current.messages.map { msg ->
+                    if (msg.id == original.id) {
+                        msg.copy(reactions = optimisticReactions)
+                    } else {
+                        msg
+                    }
+                },
+                error = null
+            )
+        }
+
         viewModelScope.launch {
             val result = if (mine) {
-                removeReactionUseCase(message.id, emoji)
+                removeReactionUseCase(original.id, emoji)
             } else {
-                reactMessageUseCase(message.id, emoji)
+                reactMessageUseCase(original.id, emoji)
             }
             when (result) {
-                is KhResult.Success -> load(showLoading = false)
-                is KhResult.Failure -> _uiState.update { it.copy(error = result.message) }
+                is KhResult.Success -> Unit
+                is KhResult.Failure -> _uiState.update { current ->
+                    current.copy(
+                        messages = current.messages.map { msg ->
+                            if (msg.id == original.id) {
+                                msg.copy(reactions = original.reactions)
+                            } else {
+                                msg
+                            }
+                        },
+                        error = result.message
+                    )
+                }
             }
         }
     }
@@ -510,6 +733,296 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    private fun startVoiceRecording() {
+        val state = _uiState.value
+        if (state.isRecording || state.isUploadingVoice || state.isUploading || state.isSending) return
+        voicePlayer.stop()
+        val result = voiceRecorder.start()
+        if (result.isFailure) {
+            _uiState.update {
+                it.copy(
+                    error = result.exceptionOrNull()?.message ?: "Не удалось начать запись"
+                )
+            }
+        }
+    }
+
+    private fun stopVoiceRecording() {
+        val result = voiceRecorder.stop()
+        result.onSuccess { recording ->
+            sendVoiceRecording(recording)
+        }.onFailure { error ->
+            _uiState.update {
+                it.copy(
+                    recordingElapsedMs = 0L,
+                    liveAmplitudes = emptyList(),
+                    error = error.message ?: "Не удалось сохранить запись"
+                )
+            }
+        }
+    }
+
+    private fun cancelVoiceRecording() {
+        if (!voiceRecorder.isRecording.value) return
+        voiceRecorder.cancel()
+        _uiState.update {
+            it.copy(
+                recordingElapsedMs = 0L,
+                liveAmplitudes = emptyList()
+            )
+        }
+    }
+
+    private fun sendVoiceRecording(recording: VoiceRecording) {
+        val state = _uiState.value
+        if (state.isUploadingVoice) return
+        if (recording.bytes.isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    recordingElapsedMs = 0L,
+                    liveAmplitudes = emptyList(),
+                    error = "Запись пустая"
+                )
+            }
+            return
+        }
+        val replyToSnapshot = state.replyTo
+        val replyId = replyToSnapshot?.id
+        val durationMs = recording.durationMs.coerceAtLeast(1L).toInt()
+        val durationSec = (durationMs + 999) / 1000
+        val localId = nextLocalId()
+        val optimistic = Message(
+            id = localId,
+            chatId = chatId,
+            senderId = state.currentUserId.orEmpty(),
+            senderName = state.currentUserName.takeIf { it.isNotBlank() },
+            senderAvatar = state.currentUserAvatar,
+            type = MessageType.VOICE,
+            text = "",
+            durationSec = durationSec,
+            replyTo = replyId,
+            replyPreview = replyPreviewFor(replyToSnapshot),
+            createdAt = nowIsoUtc(),
+            status = "sending",
+            isSending = true
+        )
+        val optimisticMeta = VoiceMetadataUi(
+            durationMs = durationMs,
+            amplitudes = recording.amplitudes
+        )
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isUploadingVoice = true,
+                    recordingElapsedMs = 0L,
+                    liveAmplitudes = emptyList(),
+                    replyTo = null,
+                    error = null,
+                    voiceMeta = it.voiceMeta + (localId to optimisticMeta),
+                    messages = normalizeMessages(it.messages + optimistic)
+                )
+            }
+
+            when (
+                val uploadResult = uploadMediaUseCase(
+                    type = "voice",
+                    fileName = recording.fileName,
+                    mimeType = recording.mimeType,
+                    bytes = recording.bytes
+                )
+            ) {
+                is KhResult.Failure -> _uiState.update {
+                    it.copy(
+                        isUploadingVoice = false,
+                        messages = it.messages.filterNot { item -> item.id == localId },
+                        voiceMeta = it.voiceMeta - localId,
+                        error = uploadResult.message
+                    )
+                }
+
+                is KhResult.Success -> {
+                    val mediaUrl = uploadResult.data
+                    when (
+                        val sendResult = sendMediaMessageUseCase(
+                            chatId = chatId,
+                            type = MessageType.VOICE,
+                            text = "",
+                            mediaUrl = mediaUrl,
+                            replyTo = replyId
+                        )
+                    ) {
+                        is KhResult.Failure -> _uiState.update {
+                            it.copy(
+                                isUploadingVoice = false,
+                                messages = it.messages.filterNot { item -> item.id == localId },
+                                voiceMeta = it.voiceMeta - localId,
+                                error = sendResult.message
+                            )
+                        }
+
+                        is KhResult.Success -> {
+                            val sent = sendResult.data.let { message ->
+                                val withSender = if (message.senderId.isBlank()) {
+                                    message.copy(senderId = _uiState.value.currentUserId.orEmpty())
+                                } else {
+                                    message
+                                }
+                                withSender.copy(durationSec = withSender.durationSec ?: durationSec)
+                            }
+                            voiceMetadataRepository.remember(
+                                mediaUrl = mediaUrl,
+                                messageId = sent.id,
+                                amplitudes = recording.amplitudes,
+                                durationMs = durationMs
+                            )
+                            voiceMetadataRepository.remember(
+                                mediaUrl = sent.mediaUrl,
+                                messageId = sent.id,
+                                amplitudes = recording.amplitudes,
+                                durationMs = durationMs
+                            )
+                            val meta = VoiceMetadataUi(
+                                durationMs = durationMs,
+                                amplitudes = voiceMetadataRepository
+                                    .metadata(sent.mediaUrl ?: mediaUrl, sent.id, sent.durationSec)
+                                    .amplitudes
+                            )
+                            _uiState.update { current ->
+                                val old = current.messages.firstOrNull { it.id == localId }
+                                val replaced = sent.copy(
+                                    createdAt = old?.createdAt ?: sent.createdAt,
+                                    replyTo = sent.replyTo ?: old?.replyTo,
+                                    replyPreview = sent.replyPreview ?: old?.replyPreview,
+                                    reactions = if (sent.reactions.isEmpty()) {
+                                        old?.reactions.orEmpty()
+                                    } else {
+                                        sent.reactions
+                                    },
+                                    isSending = false,
+                                    status = sent.status?.takeUnless {
+                                        it.equals("sending", ignoreCase = true) ||
+                                            it.equals("pending", ignoreCase = true)
+                                    } ?: "sent"
+                                )
+                                current.copy(
+                                    isUploadingVoice = false,
+                                    recordingElapsedMs = 0L,
+                                    liveAmplitudes = emptyList(),
+                                    replyTo = null,
+                                    voiceMeta = (current.voiceMeta - localId) +
+                                        (replaced.id to meta),
+                                    messages = normalizeMessages(
+                                        current.messages.filterNot {
+                                            it.id == localId || it.id == sent.id
+                                        } + replaced
+                                    )
+                                )
+                            }
+                            hydrateVoiceMetadata(_uiState.value.messages)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun toggleVoicePlayback(message: Message) {
+        val url = message.mediaUrl
+        if (url.isNullOrBlank()) {
+            _uiState.update { it.copy(error = "Голосовое сообщение недоступно") }
+            return
+        }
+        val state = _uiState.value
+        if (state.isRecording) return
+        val metaDuration = state.voiceMeta[message.id]?.durationMs?.takeIf { it > 0 }
+        val knownDuration = metaDuration ?: message.durationSec?.takeIf { it > 0 }?.times(1000)
+        voicePlayer.toggle(message.id, url, knownDuration)
+    }
+
+    private fun seekVoicePlayback(message: Message, fraction: Float) {
+        val state = _uiState.value
+        if (state.voicePlayback.messageId != message.id) return
+        voicePlayer.seekTo(message.id, fraction)
+    }
+
+    /**
+     * Подставляет сохранённые waveform/длительности голосовым сообщениям.
+     * Для входящих без сохранённой длительности запускает фоновое определение
+     * по аудиофайлу; результат кэшируется и обновляет состояние.
+     */
+    private fun hydrateVoiceMetadata(messages: List<Message>) {
+        val voiceMessages = messages.filter {
+            it.type == MessageType.VOICE && !it.isDeleted
+        }
+        if (voiceMessages.isEmpty()) return
+
+        val currentMeta = _uiState.value.voiceMeta
+        val updates = LinkedHashMap<String, VoiceMetadataUi>()
+        val toResolve = ArrayList<Message>()
+        voiceMessages.forEach { message ->
+            val stored = voiceMetadataRepository.metadata(
+                mediaUrl = message.mediaUrl,
+                messageId = message.id,
+                durationSec = message.durationSec
+            )
+            val existing = currentMeta[message.id]
+            val durationMs = stored.durationMs?.takeIf { it > 0 }
+                ?: existing?.durationMs?.takeIf { it > 0 }
+            val amplitudes = stored.amplitudes.ifEmpty { existing?.amplitudes.orEmpty() }
+            updates[message.id] = VoiceMetadataUi(
+                durationMs = durationMs ?: 0,
+                amplitudes = amplitudes
+            )
+            if (durationMs == null && !message.mediaUrl.isNullOrBlank() &&
+                message.id !in resolvingVoiceIds
+            ) {
+                toResolve += message
+            }
+        }
+        _uiState.update { it.copy(voiceMeta = it.voiceMeta + updates) }
+
+        toResolve.forEach { message ->
+            val url = message.mediaUrl ?: return@forEach
+            resolvingVoiceIds += message.id
+            viewModelScope.launch {
+                val resolved = runCatching {
+                    voiceMetadataRepository.resolveDurationMs(url)
+                }.getOrNull()
+                resolvingVoiceIds -= message.id
+                if (resolved != null && resolved > 0) {
+                    val existing = _uiState.value.voiceMeta[message.id]
+                    voiceMetadataRepository.saveDuration(url, message.id, resolved)
+                    _uiState.update { state ->
+                        state.copy(
+                            voiceMeta = state.voiceMeta + (
+                                message.id to VoiceMetadataUi(
+                                    durationMs = resolved,
+                                    amplitudes = existing?.amplitudes.orEmpty()
+                                )
+                            ),
+                            messages = state.messages.map { item ->
+                                if (item.id == message.id && item.durationSec == null) {
+                                    item.copy(durationSec = (resolved + 999) / 1000)
+                                } else {
+                                    item
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onCleared() {
+        if (voiceRecorder.isRecording.value) {
+            voiceRecorder.cancel()
+        }
+        voicePlayer.stop()
+        super.onCleared()
+    }
+
     private fun emitEffect(effect: ChatEffect) {
         viewModelScope.launch { _effects.emit(effect) }
     }
@@ -548,16 +1061,35 @@ class ChatViewModel @Inject constructor(
             }
 
             _uiState.update { current ->
+                val mergedMessages = if (messages != null) {
+                    mergeLoadedMessages(
+                        current = current.messages,
+                        fresh = normalizeMessages(messages)
+                    )
+                } else {
+                    current.messages
+                }
                 current.copy(
                     chat = chat ?: current.chat,
-                    messages = messages?.let(::normalizeMessages) ?: current.messages,
+                    messages = mergedMessages,
                     isLoading = false,
                     error = error
                 )
             }
 
             if (messages != null) {
+                hydrateVoiceMetadata(_uiState.value.messages)
                 markIncomingRead(messages)
+            }
+            if (chat != null) {
+                val peerIds = chat.participants
+                    .map { it.id }
+                    .filter { it.isNotBlank() && it != _uiState.value.currentUserId }
+                if (peerIds.isNotEmpty()) {
+                    viewModelScope.launch {
+                        runCatching { refreshPresenceUseCase(peerIds) }
+                    }
+                }
             }
         }
     }
@@ -594,6 +1126,56 @@ class ChatViewModel @Inject constructor(
         val result = markChatReadUseCase(chatId, unreadIds)
         if (result is KhResult.Failure) {
             markedReadIds -= unreadIds.toSet()
+        }
+    }
+
+    /**
+     * Сервер не отдаёт `read_by`/`status` в GET сообщений, а события реакций
+     * приходят не всегда. Поэтому при перезагрузке сохраняем локально
+     * известные read-отметки, реакции и ещё отправляющиеся optimistic-сообщения.
+     */
+    private fun mergeLoadedMessages(
+        current: List<Message>,
+        fresh: List<Message>
+    ): List<Message> {
+        val oldById = current.associateBy { it.id }
+        val merged = fresh.map { incoming ->
+            val old = oldById[incoming.id] ?: return@map incoming.copy(isSending = false)
+            incoming.copy(
+                isRead = old.isRead || incoming.isRead,
+                readBy = (incoming.readBy + old.readBy).distinct(),
+                reactions = if (incoming.reactions.isEmpty() && old.reactions.isNotEmpty()) {
+                    old.reactions
+                } else {
+                    incoming.reactions
+                },
+                isSending = false,
+                status = incoming.status ?: old.status
+            )
+        }
+        val pending = current.filter { it.isSending || it.id.startsWith("local-") }
+        return normalizeMessages(merged + pending)
+    }
+
+    private fun nextLocalId(): String =
+        "local-${System.currentTimeMillis()}-${localIdCounter.incrementAndGet()}"
+
+    private fun nowIsoUtc(): String {
+        val formatter = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+        formatter.timeZone = TimeZone.getTimeZone("UTC")
+        return formatter.format(Date())
+    }
+
+    private fun replyPreviewFor(message: Message?): String? {
+        if (message == null) return null
+        return when {
+            message.isDeleted -> "Сообщение удалено"
+            message.text.isNotBlank() -> message.text
+            message.type == MessageType.VOICE -> "Голосовое сообщение"
+            message.type == MessageType.IMAGE -> "Фото"
+            message.type == MessageType.VIDEO -> "Видео"
+            message.type == MessageType.DOCUMENT -> "Документ"
+            else -> null
         }
     }
 

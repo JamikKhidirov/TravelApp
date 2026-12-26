@@ -3,14 +3,22 @@
 
     <application>
         <!--
-            Мини-приложение GoTravel живёт в отдельной активити.
+            Мини-приложение GoTravel живёт в отдельной активити и доступно
+            как самостоятельное приложение в лончере (своя иконка и splash).
             X в его тулбаре закрывает активити и возвращает в TravelApp.
         -->
         <activity
             android:name=".GotravelActivity"
-            android:exported="false"
+            android:exported="true"
+            android:label="@string/gotravel_app_name"
+            android:icon="@mipmap/ic_gotravel_launcher"
             android:windowSoftInputMode="adjustResize"
-            android:theme="@android:style/Theme.Material.NoActionBar" />
+            android:theme="@style/Theme.Gotravel.Splash">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
     </application>
 
 </manifest>

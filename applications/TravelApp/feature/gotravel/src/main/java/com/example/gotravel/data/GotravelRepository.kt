@@ -8,6 +8,7 @@ import com.example.network.gotravel.dto.BlockDeviceRequest
 import com.example.network.gotravel.dto.CartDto
 import com.example.network.gotravel.dto.ChangePasswordRequest
 import com.example.network.gotravel.dto.CheckoutRequest
+import com.example.network.gotravel.dto.CityPackagesDto
 import com.example.network.gotravel.dto.CreatePaymentRequest
 import com.example.network.gotravel.dto.CreateReviewRequest
 import com.example.network.gotravel.dto.DestinationDto
@@ -35,6 +36,7 @@ import com.example.network.gotravel.dto.TrustDeviceRequest
 import com.example.network.gotravel.dto.UpdateCartItemRequest
 import com.example.network.gotravel.dto.UpdateProfileRequest
 import com.example.network.gotravel.dto.UserDto
+import com.example.network.gotravel.dto.VoucherDto
 import com.example.network.gotravel.realtime.GotravelRealtimeClient
 import com.example.network.gotravel.result.GotravelPage
 import com.example.network.gotravel.result.GotravelResult
@@ -200,6 +202,14 @@ class GotravelRepository @Inject constructor(
     ): GotravelResult<GotravelPage<DestinationDto>> =
         if (query.isNullOrBlank() && country.isNullOrBlank()) {
             gotravelList { travelApi.getDestinations(page = page, pageSize = PAGE_SIZE) }
+        } else if (query.isNullOrBlank()) {
+            gotravelList {
+                travelApi.getDestinations(
+                    country = country?.takeIf { it.isNotBlank() },
+                    page = page,
+                    pageSize = PAGE_SIZE
+                )
+            }
         } else {
             gotravelList {
                 travelApi.searchDestinations(
@@ -214,15 +224,25 @@ class GotravelRepository @Inject constructor(
     suspend fun getCountries(): GotravelResult<List<String>> =
         gotravelCall { travelApi.getCountries() }
 
+    /** Топ направлений по рейтингу — для витрин на главной и в деталях. */
+    suspend fun getTopDestinations(limit: Int = 10): GotravelResult<List<DestinationDto>> =
+        gotravelCall { travelApi.getTopDestinations(limit = limit) }
+
+    /** Карточка одного направления: описание, рейтинг, цена «от». */
+    suspend fun getDestination(id: String): GotravelResult<DestinationDto> =
+        gotravelCall { travelApi.getDestination(id) }
+
     suspend fun getTours(
         page: Int,
         destinationId: String? = null,
-        query: String? = null
+        query: String? = null,
+        available: Boolean? = null
     ): GotravelResult<GotravelPage<TourDto>> =
         if (query.isNullOrBlank()) {
             gotravelList {
                 travelApi.getTours(
                     destinationId = destinationId?.takeIf { it.isNotBlank() },
+                    available = available,
                     page = page,
                     pageSize = PAGE_SIZE
                 )
@@ -232,14 +252,40 @@ class GotravelRepository @Inject constructor(
                 travelApi.searchTours(
                     query = query.trim(),
                     destinationId = destinationId?.takeIf { it.isNotBlank() },
+                    available = available,
                     page = page,
                     pageSize = PAGE_SIZE
                 )
             }
         }
 
+    /** Подборка рекомендуемых туров (ручка /tours/featured). */
+    suspend fun getFeaturedTours(limit: Int = 10): GotravelResult<List<TourDto>> =
+        gotravelCall { travelApi.getFeaturedTours(limit = limit) }
+
     suspend fun getTour(id: String): GotravelResult<TourDto> =
         gotravelCall { travelApi.getTour(id) }
+
+    /** Готовые предложения (ваучеры). Можно фильтровать по направлению. */
+    suspend fun getVouchers(
+        destinationId: String? = null,
+        page: Int = 1,
+        pageSize: Int = PAGE_SIZE
+    ): GotravelResult<GotravelPage<VoucherDto>> =
+        gotravelList {
+            travelApi.getVouchers(
+                destinationId = destinationId?.takeIf { it.isNotBlank() },
+                page = page,
+                pageSize = pageSize
+            )
+        }
+
+    suspend fun getVoucher(id: String): GotravelResult<VoucherDto> =
+        gotravelCall { travelApi.getVoucher(id) }
+
+    /** Пакет города: направления + туры + ваучеры + билеты одним запросом. */
+    suspend fun getCityPackages(city: String): GotravelResult<CityPackagesDto> =
+        gotravelCall { travelApi.getCityPackages(city) }
 
     suspend fun getTourReviews(tourId: String): GotravelResult<List<ReviewDto>> =
         gotravelCall { reviewsApi.getTourReviews(tourId) }
@@ -262,12 +308,16 @@ class GotravelRepository @Inject constructor(
     suspend fun getTickets(
         page: Int,
         type: String? = null,
-        query: String? = null
+        query: String? = null,
+        origin: String? = null,
+        destination: String? = null
     ): GotravelResult<GotravelPage<TicketDto>> =
         if (query.isNullOrBlank()) {
             gotravelList {
                 ticketsApi.getTickets(
                     type = type?.takeIf { it.isNotBlank() },
+                    origin = origin?.trim()?.takeIf { it.isNotBlank() },
+                    destination = destination?.trim()?.takeIf { it.isNotBlank() },
                     page = page,
                     pageSize = PAGE_SIZE
                 )
@@ -282,6 +332,9 @@ class GotravelRepository @Inject constructor(
                 )
             }
         }
+
+    suspend fun getTicket(id: String): GotravelResult<TicketDto> =
+        gotravelCall { ticketsApi.getTicket(id) }
 
     // -----------------------------------------------------------------------
     // КОРЗИНА / ЗАКАЗЫ / ОПЛАТА

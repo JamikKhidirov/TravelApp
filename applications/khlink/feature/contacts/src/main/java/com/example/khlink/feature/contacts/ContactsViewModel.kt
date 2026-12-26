@@ -6,12 +6,15 @@ import com.example.khlink.core.common.KhResult
 import com.example.khlink.core.domain.model.Chat
 import com.example.khlink.core.domain.model.Contact
 import com.example.khlink.core.domain.model.User
+import com.example.khlink.core.domain.model.UserPresence
 import com.example.khlink.core.domain.repository.AuthRepository
 import com.example.khlink.core.domain.usecase.AcceptContactUseCase
 import com.example.khlink.core.domain.usecase.AddContactUseCase
 import com.example.khlink.core.domain.usecase.BlockContactUseCase
 import com.example.khlink.core.domain.usecase.GetContactRequestsUseCase
 import com.example.khlink.core.domain.usecase.GetContactsUseCase
+import com.example.khlink.core.domain.usecase.ObservePresenceUseCase
+import com.example.khlink.core.domain.usecase.RefreshPresenceUseCase
 import com.example.khlink.core.domain.usecase.RemoveContactUseCase
 import com.example.khlink.core.domain.usecase.SearchUsersUseCase
 import com.example.khlink.core.domain.usecase.StartPrivateChatUseCase
@@ -65,6 +68,8 @@ class ContactsViewModel @Inject constructor(
     private val unblockContactUseCase: UnblockContactUseCase,
     private val searchUsersUseCase: SearchUsersUseCase,
     private val startPrivateChatUseCase: StartPrivateChatUseCase,
+    private val observePresenceUseCase: ObservePresenceUseCase,
+    private val refreshPresenceUseCase: RefreshPresenceUseCase,
     authRepository: AuthRepository
 ) : ViewModel() {
 
@@ -85,6 +90,23 @@ class ContactsViewModel @Inject constructor(
                         contacts = current.contacts.filter { it.user.id != id },
                         requests = current.requests.filter { it.user.id != id },
                         foundUsers = current.foundUsers.filter { it.id != id }
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            observePresenceUseCase().collect { presence ->
+                _uiState.update { current ->
+                    current.copy(
+                        contacts = current.contacts.map { contact ->
+                            contact.copy(user = contact.user.withPresence(presence[contact.user.id]))
+                        },
+                        requests = current.requests.map { request ->
+                            request.copy(user = request.user.withPresence(presence[request.user.id]))
+                        },
+                        foundUsers = current.foundUsers.map { user ->
+                            user.withPresence(presence[user.id])
+                        }
                     )
                 }
             }
@@ -132,17 +154,26 @@ class ContactsViewModel @Inject constructor(
         searchJob = viewModelScope.launch {
             if (debounce) delay(350)
             when (val result = searchUsersUseCase(trimmed)) {
-                is KhResult.Success -> _uiState.update { current ->
-                    if (current.query.trim() != trimmed) {
-                        current
-                    } else {
-                        val selfId = current.currentUserId ?: _uiState.value.currentUserId
-                        current.copy(
-                            // Jeogram-Go возвращает и самого себя — убираем из выдачи.
-                            foundUsers = result.data.filter { it.id != selfId },
-                            isSearching = false,
-                            searchError = null
-                        )
+                is KhResult.Success -> {
+                    _uiState.update { current ->
+                        if (current.query.trim() != trimmed) {
+                            current
+                        } else {
+                            val selfId = current.currentUserId ?: _uiState.value.currentUserId
+                            current.copy(
+                                // Jeogram-Go возвращает и самого себя — убираем из выдачи.
+                                foundUsers = result.data.filter { it.id != selfId },
+                                isSearching = false,
+                                searchError = null
+                            )
+                        }
+                    }
+                    val ids = result.data
+                        .map { it.id }
+                        .filter { it.isNotBlank() && it != _uiState.value.currentUserId }
+                        .distinct()
+                    if (ids.isNotEmpty()) {
+                        runCatching { refreshPresenceUseCase(ids) }
                     }
                 }
 
@@ -348,6 +379,22 @@ class ContactsViewModel @Inject constructor(
                     error = null
                 )
             }
+
+            val ids = buildList {
+                contacts?.forEach { add(it.user.id) }
+                requests?.forEach { add(it.user.id) }
+            }.filter { it.isNotBlank() && it != selfId }.distinct()
+            if (ids.isNotEmpty()) {
+                runCatching { refreshPresenceUseCase(ids) }
+            }
         }
+    }
+
+    private fun User.withPresence(presence: UserPresence?): User {
+        if (presence == null) return this
+        return copy(
+            isOnline = presence.isOnline,
+            lastSeen = presence.lastSeen ?: lastSeen
+        )
     }
 }

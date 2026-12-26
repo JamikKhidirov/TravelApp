@@ -16,15 +16,23 @@ import javax.inject.Inject
 data class TicketsUiState(
     /** null = все виды транспорта */
     val type: String? = null,
-    val query: String = "",
+    /** Город отправления («Откуда»). */
+    val origin: String = "",
+    /** Город прибытия («Куда»). */
+    val destination: String = "",
     val paging: PagingState<TicketDto> = PagingState(),
-    val total: Int? = null
+    val total: Int? = null,
+    /** Активный маршрут, по которому реально выполнялся последний поиск. */
+    val appliedOrigin: String? = null,
+    val appliedDestination: String? = null
 )
 
 /**
- * Билеты: переключатель вида транспорта + поиск.
+ * Билеты: маршрут «Откуда → Куда», вид транспорта и постраничный список рейсов.
  *
- * type — это ровно то, что ждёт сервер: flight / train / bus.
+ * type — ровно то, что ждёт сервер: flight / train / bus.
+ * Маршрут уходит в GET /tickets?origin=...&destination=...&type=...
+ * Карточка рейса открывается на отдельном экране TicketDetailScreen.
  */
 @HiltViewModel
 class TicketsViewModel @Inject constructor(
@@ -34,7 +42,26 @@ class TicketsViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(TicketsUiState())
     val uiState = _uiState.asStateFlow()
 
+    private var initialRouteApplied = false
+
     init {
+        loadPage(page = 1, reset = true)
+    }
+
+    /**
+     * Применяет маршрут, переданный с главной («Откуда» / «Куда»),
+     * один раз при первом открытии экрана.
+     */
+    fun applyInitialRoute(origin: String?, destination: String?) {
+        if (initialRouteApplied) return
+        initialRouteApplied = true
+        if (origin.isNullOrBlank() && destination.isNullOrBlank()) return
+        _uiState.update {
+            it.copy(
+                origin = origin.orEmpty().trim().take(MAX_CITY_LENGTH),
+                destination = destination.orEmpty().trim().take(MAX_CITY_LENGTH)
+            )
+        }
         loadPage(page = 1, reset = true)
     }
 
@@ -44,8 +71,28 @@ class TicketsViewModel @Inject constructor(
         loadPage(page = 1, reset = true)
     }
 
-    fun onQueryChange(value: String) = _uiState.update { it.copy(query = value) }
+    fun onOriginChange(value: String) =
+        _uiState.update { it.copy(origin = value.take(MAX_CITY_LENGTH)) }
 
+    fun onDestinationChange(value: String) =
+        _uiState.update { it.copy(destination = value.take(MAX_CITY_LENGTH)) }
+
+    /** Меняет города местами и сразу обновляет выдачу. */
+    fun swapRoute() {
+        val state = _uiState.value
+        if (state.origin.isBlank() && state.destination.isBlank()) return
+        _uiState.update {
+            it.copy(origin = state.destination, destination = state.origin)
+        }
+        loadPage(page = 1, reset = true)
+    }
+
+    fun clearRoute() {
+        _uiState.update { it.copy(origin = "", destination = "") }
+        loadPage(page = 1, reset = true)
+    }
+
+    /** Поиск по введённому маршруту (кнопка «Найти билеты» / IME Search). */
     fun search() = loadPage(page = 1, reset = true)
 
     fun retry() = loadPage(page = 1, reset = true)
@@ -57,8 +104,11 @@ class TicketsViewModel @Inject constructor(
     }
 
     private fun loadPage(page: Int, reset: Boolean) {
+        val state = _uiState.value
         _uiState.update {
             it.copy(
+                appliedOrigin = state.origin.trim().takeIf { value -> value.isNotBlank() },
+                appliedDestination = state.destination.trim().takeIf { value -> value.isNotBlank() },
                 paging = it.paging.copy(
                     isLoading = true,
                     error = null,
@@ -68,21 +118,26 @@ class TicketsViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            val state = _uiState.value
+            val current = _uiState.value
             when (
                 val result = repository.getTickets(
                     page = page,
-                    type = state.type,
-                    query = state.query
+                    type = current.type,
+                    origin = current.appliedOrigin,
+                    destination = current.appliedDestination
                 )
             ) {
                 is GotravelResult.Success -> {
                     val pageData = result.data
-                    _uiState.update { current ->
-                        current.copy(
+                    _uiState.update { state ->
+                        state.copy(
                             total = pageData.total,
                             paging = PagingState(
-                                items = if (reset) pageData.items else current.paging.items + pageData.items,
+                                items = if (reset) {
+                                    pageData.items
+                                } else {
+                                    state.paging.items + pageData.items
+                                },
                                 page = page + 1,
                                 isLoading = false,
                                 isEndReached = pageData.items.isEmpty() ||
@@ -92,12 +147,16 @@ class TicketsViewModel @Inject constructor(
                     }
                 }
 
-                is GotravelResult.Failure -> _uiState.update { current ->
-                    current.copy(
-                        paging = current.paging.copy(isLoading = false, error = result.message)
+                is GotravelResult.Failure -> _uiState.update { state ->
+                    state.copy(
+                        paging = state.paging.copy(isLoading = false, error = result.message)
                     )
                 }
             }
         }
+    }
+
+    private companion object {
+        const val MAX_CITY_LENGTH = 48
     }
 }

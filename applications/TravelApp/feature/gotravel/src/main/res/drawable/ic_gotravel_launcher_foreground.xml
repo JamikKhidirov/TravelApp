@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Передний план адаптивной иконки GoTravel: белый круг с синим самолётом. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,22a32,32 0 1,1 0,64a32,32 0 1,1 0,-64z" />
+
+    <group
+        android:translateX="33.6"
+        android:translateY="33.6"
+        android:scaleX="1.7"
+        android:scaleY="1.7">
+        <path
+            android:fillColor="#005BFF"
+            android:pathData="M21,3L3,10.53v0.98l6.84,2.65L12.5,21h0.98L21,3z" />
+    </group>
+</vector>

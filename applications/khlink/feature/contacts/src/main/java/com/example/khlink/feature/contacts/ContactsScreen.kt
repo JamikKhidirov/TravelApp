@@ -74,6 +74,7 @@ import com.example.khlink.core.domain.model.User
 @Composable
 fun ContactsScreen(
     onOpenChat: (Chat) -> Unit,
+    onOpenProfile: (String) -> Unit = {},
     viewModel: ContactsViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -193,7 +194,8 @@ fun ContactsScreen(
                         user = user,
                         pending = state.pendingUserId == user.id,
                         onAdd = { viewModel.addContact(user.id) },
-                        onOpenChat = { viewModel.openChat(user.id) }
+                        onOpenChat = { viewModel.openChat(user.id) },
+                        onOpenProfile = { onOpenProfile(user.id) }
                     )
                 }
             }
@@ -238,6 +240,7 @@ fun ContactsScreen(
                     contact = contact,
                     pending = state.pendingUserId == contact.user.id,
                     onOpenChat = { viewModel.openChat(contact.user.id) },
+                    onOpenProfile = { onOpenProfile(contact.user.id) },
                     onRemove = { viewModel.removeContact(contact.user.id) },
                     onBlock = { viewModel.blockUser(contact.user.id) }
                 )
@@ -340,6 +343,7 @@ private fun ContactRow(
     contact: Contact,
     pending: Boolean,
     onOpenChat: () -> Unit,
+    onOpenProfile: () -> Unit,
     onRemove: () -> Unit,
     onBlock: () -> Unit
 ) {
@@ -360,14 +364,20 @@ private fun ContactRow(
             .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        KhAvatar(
-            name = user.shownName,
-            url = user.avatarUrl,
-            size = 52.dp,
-            showOnline = true,
-            online = user.isOnline,
-            gradient = contactGradient(user.id)
-        )
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .clickable(onClick = onOpenProfile)
+        ) {
+            KhAvatar(
+                name = user.shownName,
+                url = user.avatarUrl,
+                size = 52.dp,
+                showOnline = true,
+                online = user.isOnline,
+                gradient = contactGradient(user.id)
+            )
+        }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -431,6 +441,16 @@ private fun ContactRow(
                     expanded = menuOpen,
                     onDismissRequest = { menuOpen = false }
                 ) {
+                    DropdownMenuItem(
+                        text = { Text("Профиль") },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Person, contentDescription = null)
+                        },
+                        onClick = {
+                            menuOpen = false
+                            onOpenProfile()
+                        }
+                    )
                     DropdownMenuItem(
                         text = { Text("Удалить из контактов") },
                         leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
@@ -533,7 +553,8 @@ private fun FoundUserRow(
     user: User,
     pending: Boolean,
     onAdd: () -> Unit,
-    onOpenChat: () -> Unit
+    onOpenChat: () -> Unit,
+    onOpenProfile: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -545,14 +566,20 @@ private fun FoundUserRow(
             .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        KhAvatar(
-            name = user.shownName,
-            url = user.avatarUrl,
-            size = 44.dp,
-            showOnline = true,
-            online = user.isOnline,
-            gradient = KhLinkGradients.ocean
-        )
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .clickable(onClick = onOpenProfile)
+        ) {
+            KhAvatar(
+                name = user.shownName,
+                url = user.avatarUrl,
+                size = 44.dp,
+                showOnline = true,
+                online = user.isOnline,
+                gradient = KhLinkGradients.ocean
+            )
+        }
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -567,6 +594,17 @@ private fun FoundUserRow(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
+            )
+            Text(
+                text = if (user.isOnline) "в сети" else user.lastSeen.asLastSeen(),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (user.isOnline) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
         Box(

@@ -14,12 +14,9 @@ on:
 env:
   VERSION_NAME: "2.0.${{ github.run_number }}-dev"
   VERSION_CODE: "${{ github.run_number }}"
-  GRADLE_OPTS: "-Dorg.gradle.parallel=true -Dorg.gradle.caching=true -Dorg.gradle.daemon=false"
+  GRADLE_OPTS: "-Dorg.gradle.parallel=true -Dorg.gradle.caching=true -Dorg.gradle.daemon=false -Xmx4g -XX:MaxMetaspaceSize=1g -XX:+HeapDumpOnOutOfMemoryError"
 
 jobs:
-  # ============================================================
-  # JOB 1: ТЕСТЫ С ДЕТАЛЬНЫМ ЛОГОМ
-  # ============================================================
   test:
     runs-on: ubuntu-latest
     outputs:
@@ -43,67 +40,30 @@ jobs:
       - name: Run Lint
         run: ./gradlew lintRelease --continue || true
 
-      # ============================================================
-      # ГЛАВНЫЙ ШАГ: Запуск тестов с сохранением логов
-      # ============================================================
-      - name: Run Unit Tests with detailed logs
+      - name: Run Unit Tests
         id: test_step
         continue-on-error: true
+        shell: bash
         run: |
-          # Запускаем тесты с детальным выводом
+          set -o pipefail
           ./gradlew testRelease --continue --stacktrace 2>&1 | tee test_output.log
-          
-          # Проверяем, есть ли ошибки
-          if grep -q "BUILD FAILED" test_output.log; then
-            echo "❌ Тесты упали!"
-            echo "error_detected=true" >> $GITHUB_OUTPUT
-          
-            # Создаем папку для логов ошибок
+          EXIT_CODE=$?
+
+          if [ "$EXIT_CODE" -ne 0 ] || grep -q "BUILD FAILED" test_output.log; then
+            echo "error_detected=true" >> "$GITHUB_OUTPUT"
             mkdir -p error_logs
-          
-            # Сохраняем полный лог
             cp test_output.log error_logs/
-          
-            # Извлекаем ОСНОВНУЮ ошибку (первую)
-            echo "=== ОСНОВНАЯ ОШИБКА ===" > error_logs/main_error.txt
-            grep -A 20 "FAILURE:" test_output.log | head -30 >> error_logs/main_error.txt
-            echo "" >> error_logs/main_error.txt
-          
-            echo "=== ЧТО ПОШЛО НЕ ТАК ===" >> error_logs/main_error.txt
-            grep -A 10 "What went wrong:" test_output.log >> error_logs/main_error.txt
-            echo "" >> error_logs/main_error.txt
-          
-            # Извлекаем КОНКРЕТНУЮ ошибку компиляции
-            echo "=== ОШИБКИ КОМПИЛЯЦИИ ===" > error_logs/compilation_errors.txt
-            grep -B 3 -A 10 "error:" test_output.log >> error_logs/compilation_errors.txt 2>/dev/null || echo "Нет ошибок компиляции" >> error_logs/compilation_errors.txt
-            echo "" >> error_logs/compilation_errors.txt
-          
-            echo "=== НЕИЗВЕСТНЫЕ ССЫЛКИ ===" >> error_logs/compilation_errors.txt
-            grep -B 3 -A 5 "unresolved reference" test_output.log >> error_logs/compilation_errors.txt 2>/dev/null || echo "Нет неизвестных ссылок" >> error_logs/compilation_errors.txt
-            echo "" >> error_logs/compilation_errors.txt
-          
-            echo "=== НЕСОВМЕСТИМЫЕ ТИПЫ ===" >> error_logs/compilation_errors.txt
-            grep -B 3 -A 5 "Type mismatch" test_output.log >> error_logs/compilation_errors.txt 2>/dev/null || echo "Нет проблем с типами" >> error_logs/compilation_errors.txt
-          
-            # Собираем краткую информацию
             {
-              echo "📄 КРАТКАЯ ИНФОРМАЦИЯ ОБ ОШИБКЕ"
+              echo "=== ERROR ==="
+              grep -A 20 "FAILURE:" test_output.log | head -n 30 || true
               echo ""
-              echo "Упавший модуль:"
-              grep "Task :" test_output.log | grep "FAILED" | head -5
-              echo ""
-              echo "Причина:"
-              grep "What went wrong:" test_output.log | head -3
+              echo "=== REASON ==="
+              grep -A 10 "What went wrong:" test_output.log || true
             } > error_logs/summary.txt
-          
           else
-            echo "✅ Тесты прошли успешно!"
-            echo "error_detected=false" >> $GITHUB_OUTPUT
+            echo "error_detected=false" >> "$GITHUB_OUTPUT"
           fi
 
-      # ============================================================
-      # СОХРАНЯЕМ ЛОГИ КАК АРТЕФАКТЫ
-      # ============================================================
       - name: Upload Test Reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -119,23 +79,25 @@ jobs:
       - name: Set test result output
         id: test_result
         if: always()
+        shell: bash
         run: |
           if [ "${{ steps.test_step.outputs.error_detected }}" == "true" ]; then
-            echo "result=failure" >> $GITHUB_OUTPUT
+            echo "result=failure" >> "$GITHUB_OUTPUT"
           else
-            echo "result=success" >> $GITHUB_OUTPUT
+            echo "result=success" >> "$GITHUB_OUTPUT"
           fi
 
-  # ============================================================
-  # JOB 2: СБОРКА (только если тесты прошли)
-  # ============================================================
-  build:
+  build_and_send:
     needs: test
-    if: needs.test.outputs.test_result == 'success'
+    if: needs.test.outputs.test_result == 'success' || github.event.inputs.force_build == 'true'
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        app: [TravelApp, TravelAdmin]
+        app:
+          - TravelApp
+          - TravelAdmin
+          - khlink
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -156,232 +118,164 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Extract Commit Information
-        id: commit_info
+      - name: Extract Commit Info
+        shell: bash
         run: |
-          mkdir -p meta
-          COMMIT_TITLE=$(git log -1 --format='%s')
-          COMMIT_BODY=$(git log -1 --format='%b')
+          COMMIT_TITLE=$(git log -1 --format='%s' | cut -c 1-200)
           COMMIT_AUTHOR=$(git log -1 --format='%an')
-          COMMIT_DATE=$(git log -1 --format='%ai')
           COMMIT_HASH=$(git rev-parse --short HEAD)
 
-          echo "COMMIT_TITLE<<EOF" >> $GITHUB_ENV
-          echo "$COMMIT_TITLE" >> $GITHUB_ENV
-          echo "EOF" >> $GITHUB_ENV
-
-          echo "COMMIT_BODY<<EOF" >> $GITHUB_ENV
-          echo "$COMMIT_BODY" >> $GITHUB_ENV
-          echo "EOF" >> $GITHUB_ENV
-
-          echo "COMMIT_AUTHOR=$COMMIT_AUTHOR" >> $GITHUB_ENV
-          echo "COMMIT_DATE=$COMMIT_DATE" >> $GITHUB_ENV
-          echo "COMMIT_HASH=$COMMIT_HASH" >> $GITHUB_ENV
-
           {
-            echo "COMMIT_TITLE=$COMMIT_TITLE"
+            echo "COMMIT_TITLE<<EOF"
+            echo "$COMMIT_TITLE"
+            echo "EOF"
             echo "COMMIT_AUTHOR=$COMMIT_AUTHOR"
             echo "COMMIT_HASH=$COMMIT_HASH"
-          } > meta/commit_info.txt
+          } >> "$GITHUB_ENV"
 
-      - name: Build ${{ matrix.app }} APK
+      - name: Build Release APK
+        shell: bash
+        env:
+          APP_NAME: ${{ matrix.app }}
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
-          ./gradlew :applications:${{ matrix.app }}:assembleRelease \
-            -PversionCode=${{ env.VERSION_CODE }} \
-            -PversionName="${{ env.VERSION_NAME }}" \
-            -PbuildNumber=${{ github.run_number }}
+          set -o pipefail
+          ./gradlew ":applications:${APP_NAME}:assembleRelease" \
+            -PversionCode="${VERSION_CODE}" \
+            -PversionName="${VERSION_NAME}" \
+            -PbuildNumber="${RUN_NUMBER}" 2>&1 | tee build_output.log
 
-      - name: Verify APK
+      - name: Prepare Release APK
+        id: prepare_apk
+        shell: bash
+        env:
+          APP_NAME: ${{ matrix.app }}
         run: |
-          APK_PATH="applications/${{ matrix.app }}/build/outputs/apk/release"
-          if ! ls $APK_PATH/*.apk 1> /dev/null 2>&1; then
-            echo "❌ APK not found!"
+          APK_DIR="applications/${APP_NAME}/build/outputs/apk/release"
+          mkdir -p apks_to_send
+
+          APK_FILE=$(find "$APK_DIR" -maxdepth 1 -name "*.apk" | sort | head -n 1)
+          if [ -z "$APK_FILE" ]; then
+            echo "Release APK not found in $APK_DIR"
             exit 1
           fi
-          echo "✅ APK built successfully"
 
-      - name: Prepare APK Artifacts
-        run: |
-          mkdir -p apks_to_send
-          cp applications/${{ matrix.app }}/build/outputs/apk/release/*.apk \
-            apks_to_send/${{ matrix.app }}_v${{ env.VERSION_NAME }}_dev.apk || true
+          TARGET_APK="apks_to_send/${APP_NAME}_v${VERSION_NAME}_dev.apk"
+          cp "$APK_FILE" "$TARGET_APK"
+          APK_SIZE_MB=$(du -m "$TARGET_APK" | cut -f1)
+
+          echo "apk_path=$TARGET_APK" >> "$GITHUB_OUTPUT"
+          echo "apk_size_mb=$APK_SIZE_MB" >> "$GITHUB_OUTPUT"
+          ls -lh "$TARGET_APK"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.app }}-develop
-          path: |
-            apks_to_send/
-            meta/
+          path: ${{ steps.prepare_apk.outputs.apk_path }}
           retention-days: 14
 
-  # ============================================================
-  # JOB 3: ОТПРАВКА В TELEGRAM (если сборка успешна)
-  # ============================================================
-  send:
-    needs: [test, build]
-    if: needs.test.outputs.test_result == 'success' && needs.build.result == 'success'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download Build Artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: artifacts/
-          pattern: '*-develop'
-          merge-multiple: true
-
-      - name: Debug - List downloaded files
+      - name: Send APK to Telegram
+        shell: bash
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          APP_NAME: ${{ matrix.app }}
+          APK_PATH: ${{ steps.prepare_apk.outputs.apk_path }}
+          APK_SIZE: ${{ steps.prepare_apk.outputs.apk_size_mb }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         run: |
-          echo "=== Проверка скачанных файлов ==="
-          ls -la artifacts/ || echo "❌ artifacts/ не существует!"
-          ls -la artifacts/apks_to_send/ || echo "❌ apks_to_send не существует!"
-          ls -la artifacts/meta/ || echo "❌ meta не существует!"
+          CAPTION="Build ready: ${APP_NAME}
+          Version: ${VERSION_NAME} (#${VERSION_CODE})
+          Branch: develop
+          Author: ${COMMIT_AUTHOR}
+          Commit: ${COMMIT_HASH} - ${COMMIT_TITLE}"
 
-      - name: Load Meta Info
-        run: |
-          if [ -f artifacts/meta/commit_info.txt ]; then
-            cat artifacts/meta/commit_info.txt >> $GITHUB_ENV
+          if [ "$APK_SIZE" -ge 50 ]; then
+            MSG="${CAPTION}
+
+          APK size is ${APK_SIZE} MB (exceeds 50 MB Telegram limit). Artifact:
+          ${RUN_URL}"
+            curl --fail-with-body -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+              --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+              --data-urlencode "text=${MSG}"
           else
-            echo "COMMIT_TITLE=Unknown commit" >> $GITHUB_ENV
-            echo "COMMIT_BODY=No description" >> $GITHUB_ENV
-            echo "COMMIT_HASH=unknown" >> $GITHUB_ENV
+            curl --fail-with-body -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
+              -F "chat_id=${TELEGRAM_CHAT_ID}" \
+              -F "document=@${APK_PATH}" \
+              -F "caption=${CAPTION}"
           fi
 
-      - name: Setup Telegram Message
-        id: telegram
+      - name: Notify Telegram on Build Failure
+        if: failure()
+        shell: bash
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          APP_NAME: ${{ matrix.app }}
+          ACTOR: ${{ github.actor }}
+          COMMIT_SHA: ${{ github.sha }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         run: |
-          COMMIT_MSG="${{ env.COMMIT_TITLE }}"
-          COMMIT_BODY="${{ env.COMMIT_BODY }}"
-          
-          if [ ${#COMMIT_MSG} -gt 200 ]; then
-            COMMIT_MSG="${COMMIT_MSG:0:197}..."
+          ERROR_TAIL="Build log is empty"
+          if [ -f build_output.log ]; then
+            ERROR_TAIL=$(grep -A 15 "What went wrong:" build_output.log | head -n 20 || true)
+            [ -z "$ERROR_TAIL" ] && ERROR_TAIL=$(tail -n 20 build_output.log || true)
+            ERROR_TAIL=$(printf '%s' "$ERROR_TAIL" | cut -c 1-1500)
           fi
-          
-          if [ ${#COMMIT_BODY} -gt 500 ]; then
-            COMMIT_BODY="${COMMIT_BODY:0:497}..."
-          fi
-          
-          echo "commit_msg=$COMMIT_MSG" >> $GITHUB_OUTPUT
-          echo "commit_body=$COMMIT_BODY" >> $GITHUB_OUTPUT
 
-      - name: Send to Telegram
-        uses: appleboy/telegram-action@master
-        continue-on-error: false
-        with:
-          to: ${{ secrets.TELEGRAM_CHAT_ID_DEV }}
-          token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          format: markdown
-          message: |
-            ✅ **УСПЕШНАЯ СБОРКА**
-            
-            📱 **TravelApp & TravelAdmin**
-            
-            📌 **Версия:** `${{ env.VERSION_NAME }}` (Сборка #${{ env.VERSION_CODE }})
-            🌿 **Ветка:** `develop`
-            👤 **Автор:** `${{ github.actor }}`
-            🔗 **Коммит:** `${{ env.COMMIT_HASH }}`
-            
-            📝 **Коммит:**
-            _${{ steps.telegram.outputs.commit_msg }}_
-            
-            📄 **Описание:**
-            ${{ steps.telegram.outputs.commit_body }}
-            
-            ⏱ **Время сборки:** `${{ github.run_started_at }}`
+          MSG="Build failed: ${APP_NAME}
+          Version: ${VERSION_NAME} (#${VERSION_CODE})
+          Branch: develop
+          Author: ${ACTOR}
+          Commit: ${COMMIT_SHA}
 
-      - name: Send TravelApp APK
-        uses: appleboy/telegram-action@master
-        continue-on-error: true
-        with:
-          to: ${{ secrets.TELEGRAM_CHAT_ID_DEV }}
-          token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          document: artifacts/apks_to_send/TravelApp_v${{ env.VERSION_NAME }}_dev.apk
+          Details:
+          ${ERROR_TAIL}
 
-      - name: Send TravelAdmin APK
-        uses: appleboy/telegram-action@master
-        continue-on-error: true
-        with:
-          to: ${{ secrets.TELEGRAM_CHAT_ID_DEV }}
-          token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          document: artifacts/apks_to_send/TravelAdmin_v${{ env.VERSION_NAME }}_dev.apk
+          Logs: ${RUN_URL}"
 
-  # ============================================================
-  # JOB 4: ОТПРАВКА ОШИБКИ В TELEGRAM
-  # ============================================================
-  notify_failure:
-    needs: [test, build]
-    if: always() && (needs.test.outputs.test_result == 'failure' || needs.build.result == 'failure')
+          curl --fail-with-body -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=${MSG}"
+
+  notify_test_failure:
+    needs: test
+    if: always() && needs.test.outputs.test_result == 'failure'
     runs-on: ubuntu-latest
     steps:
-      # Скачиваем логи ошибок
-      - name: Download error logs
-        if: always()
-        uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          path: error-logs/
-          pattern: error-logs-develop
-          merge-multiple: true
-
       - name: Download test logs
-        if: always()
         uses: actions/download-artifact@v4
         continue-on-error: true
         with:
+          name: test-reports-develop
           path: test-logs/
-          pattern: test-reports-develop
-          merge-multiple: true
 
-      # Формируем сообщение с ошибкой
-      - name: Get error details
-        id: error_details
+      - name: Send Test Failure to Telegram
+        shell: bash
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ACTOR: ${{ github.actor }}
+          COMMIT_SHA: ${{ github.sha }}
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         run: |
-          # Проверяем, какие логи есть
-          if [ -f error-logs/compilation_errors.txt ]; then
-            echo "📄 Найдены ошибки компиляции"
-            ERROR_TEXT=$(cat error-logs/compilation_errors.txt | head -50)
-          elif [ -f error-logs/main_error.txt ]; then
-            echo "📄 Найдена основная ошибка"
-            ERROR_TEXT=$(cat error-logs/main_error.txt | head -50)
-          elif [ -f error-logs/summary.txt ]; then
-            echo "📄 Найдена краткая информация"
-            ERROR_TEXT=$(cat error-logs/summary.txt)
-          elif [ -f test-logs/test_output.log ]; then
-            echo "📄 Найден лог тестов"
-            ERROR_TEXT=$(cat test-logs/test_output.log | grep -A 30 "FAILURE:" | head -50)
+          if [ -f test-logs/error_logs/summary.txt ]; then
+            ERROR_TEXT=$(head -n 30 test-logs/error_logs/summary.txt | cut -c 1-2000)
           else
-            echo "❌ Не найдены логи ошибок"
-            ERROR_TEXT="Логи не найдены. Проверьте артефакты в GitHub Actions."
+            ERROR_TEXT="Logs not found. Check artifact test-reports-develop."
           fi
 
-          # Определяем, что именно упало
-          if [ "${{ needs.test.outputs.test_result }}" == "failure" ]; then
-            FAILED_PART="🧪 **Ошибка в тестах**"
-          elif [ "${{ needs.build.result }}" == "failure" ]; then
-            FAILED_PART="🔨 **Ошибка в сборке**"
-          else
-            FAILED_PART="❌ **Неизвестная ошибка**"
-          fi
+          MSG="Tests failed (develop)
+          Version: ${VERSION_NAME} (#${VERSION_CODE})
+          Author: ${ACTOR}
+          Commit: ${COMMIT_SHA}
 
-          # Формируем сообщение
-          cat << 'EOF' > error_message.txt
-          ❌ **СБОРКА ПРОВАЛИЛАСЬ**
+          Details:
+          ${ERROR_TEXT}
 
-          📱 **Проект:** TravelApp (Develop)
+          Logs: ${RUN_URL}"
 
-          📌 **Версия:** ${{ env.VERSION_NAME }}
-          🌿 **Ветка:** `develop`
-          👤 **Автор:** ${{ github.actor }}
-          🔗 **Коммит:** ${{ github.sha }}
-
-          📝 **Сообщение коммита:**
-          ${{ github.event.head_commit.message }}
-
-          🔍 **Что упало:**
-          $FAILED_PART
-
-          📊 **Статус:**
-          - Тесты: ${{ needs.test.outputs.test_result == 'success' && '✅' || '❌' }}
-          - Сборка: ${{ needs.build.result == 'success' && '✅' || '❌' }}
-
-          🔧 **Детали ошибки:**
+          curl --fail-with-body -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=${MSG}"

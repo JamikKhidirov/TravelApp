@@ -61,6 +61,7 @@ import com.example.khlink.core.designsystem.components.ShimmerBlock
 import com.example.khlink.core.designsystem.components.pressScale
 import com.example.khlink.core.designsystem.theme.KhLinkGradients
 import com.example.khlink.core.common.asChatTime
+import com.example.khlink.core.common.asLastSeen
 import com.example.khlink.core.common.initials
 import com.example.khlink.core.domain.model.Chat
 import com.example.khlink.core.domain.model.MessageType
@@ -371,6 +372,14 @@ private fun ChatRow(
             else -> message.text.ifBlank { "Сообщение" }
         }
     } ?: "Нет сообщений"
+    val peer = chat.peer(currentUserId)
+    val statusLine = if (chat.isGroup() || peer == null) {
+        null
+    } else if (peer.isOnline) {
+        "в сети"
+    } else {
+        peer.lastSeen?.takeIf { it.isNotBlank() }?.asLastSeen()
+    }
 
     Surface(
         modifier = Modifier
@@ -452,6 +461,21 @@ private fun ChatRow(
                         Spacer(Modifier.width(8.dp))
                         UnreadBadge(chat.unreadCount)
                     }
+                }
+
+                if (!statusLine.isNullOrBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = statusLine,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (peer?.isOnline == true) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
