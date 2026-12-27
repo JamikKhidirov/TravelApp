@@ -39,6 +39,7 @@ import com.example.gotravel.destinations.LoadMoreFooter
 fun OrdersScreen(
     onBack: () -> Unit,
     onLoginClick: () -> Unit,
+    onOpenOrder: (String) -> Unit = {},
     viewModel: OrdersViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -106,6 +107,7 @@ fun OrdersScreen(
                     ) { order ->
                         OrderCard(
                             order = order,
+                            onOpen = { order.id?.let(onOpenOrder) },
                             onCancel = { order.id?.let(viewModel::cancel) },
                             isCancelling = uiState.cancellingId == order.id,
                             onPay = { viewModel.pay(order) },

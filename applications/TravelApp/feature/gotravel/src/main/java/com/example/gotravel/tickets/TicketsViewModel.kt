@@ -20,11 +20,14 @@ data class TicketsUiState(
     val origin: String = "",
     /** Город прибытия («Куда»). */
     val destination: String = "",
+    /** Дата отправления «от» в формате ГГГГ-ММ-ДД (GET /tickets?from=...). */
+    val from: String = "",
     val paging: PagingState<TicketDto> = PagingState(),
     val total: Int? = null,
     /** Активный маршрут, по которому реально выполнялся последний поиск. */
     val appliedOrigin: String? = null,
-    val appliedDestination: String? = null
+    val appliedDestination: String? = null,
+    val appliedFrom: String? = null
 )
 
 /**
@@ -77,6 +80,10 @@ class TicketsViewModel @Inject constructor(
     fun onDestinationChange(value: String) =
         _uiState.update { it.copy(destination = value.take(MAX_CITY_LENGTH)) }
 
+    /** Дата «от»: оставляем только цифры и дефисы, максимум 10 символов ГГГГ-ММ-ДД. */
+    fun onFromChange(value: String) =
+        _uiState.update { it.copy(from = value.filter { it.isDigit() || it == '-' }.take(10)) }
+
     /** Меняет города местами и сразу обновляет выдачу. */
     fun swapRoute() {
         val state = _uiState.value
@@ -88,7 +95,7 @@ class TicketsViewModel @Inject constructor(
     }
 
     fun clearRoute() {
-        _uiState.update { it.copy(origin = "", destination = "") }
+        _uiState.update { it.copy(origin = "", destination = "", from = "") }
         loadPage(page = 1, reset = true)
     }
 
@@ -109,6 +116,7 @@ class TicketsViewModel @Inject constructor(
             it.copy(
                 appliedOrigin = state.origin.trim().takeIf { value -> value.isNotBlank() },
                 appliedDestination = state.destination.trim().takeIf { value -> value.isNotBlank() },
+                appliedFrom = state.from.trim().takeIf { value -> DATE_REGEX.matches(value) },
                 paging = it.paging.copy(
                     isLoading = true,
                     error = null,
@@ -124,7 +132,8 @@ class TicketsViewModel @Inject constructor(
                     page = page,
                     type = current.type,
                     origin = current.appliedOrigin,
-                    destination = current.appliedDestination
+                    destination = current.appliedDestination,
+                    from = current.appliedFrom
                 )
             ) {
                 is GotravelResult.Success -> {
@@ -158,5 +167,6 @@ class TicketsViewModel @Inject constructor(
 
     private companion object {
         const val MAX_CITY_LENGTH = 48
+        val DATE_REGEX = Regex("""\d{4}-\d{2}-\d{2}""")
     }
 }

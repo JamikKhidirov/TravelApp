@@ -70,7 +70,43 @@ sealed interface GotravelRoute {
     @Serializable
     data object Orders : GotravelRoute
 
+    /** Детальная карточка заказа: платежи, оплата, отмена, смена статуса. */
+    @Serializable
+    data class OrderDetail(val orderId: String) : GotravelRoute
+
     /** Профиль + сессии/устройства (безопасность). */
     @Serializable
     data object Security : GotravelRoute
+
+    /** Детальная карточка устройства (GET /auth/devices/{id}). */
+    @Serializable
+    data class DeviceDetail(val deviceId: String) : GotravelRoute
+
+    /** Хаб дополнительных разделов приложения. */
+    @Serializable
+    data object More : GotravelRoute
+
+    /** Лента событий каталога (GET /api/v1/events). */
+    @Serializable
+    data object Events : GotravelRoute
+
+    /** Ключи доступа Passkeys (WebAuthn). */
+    @Serializable
+    data object Passkeys : GotravelRoute
+
+    /** OAuth2 / OIDC-песочница: authorize, token (PKCE), userinfo, discovery, jwks, revoke. */
+    @Serializable
+    data object Developer : GotravelRoute
+
+    /** Админ-панель (доступна только роли admin). */
+    @Serializable
+    data object Admin : GotravelRoute
+
+    /** Диагностика: health, источники, журнал синхронизаций. */
+    @Serializable
+    data object Diagnostics : GotravelRoute
+
+    /** Realtime-хаб (/ws): подключение, комнаты, геолокация, сообщения. */
+    @Serializable
+    data object Realtime : GotravelRoute
 }

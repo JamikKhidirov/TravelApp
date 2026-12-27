@@ -389,6 +389,35 @@ private fun DestinationDetailContent(
                 }
             }
 
+            // --- Пакеты города (агрегированная ручка /cities/{city}/packages)
+            uiState.packages?.let { pkg ->
+                val pkgCity = pkg.city?.takeIf { it.isNotBlank() } ?: city
+                if (pkgCity != null) {
+                    DetailSectionTitle(
+                        title = "Пакеты города",
+                        subtitle = "Город: $pkgCity · /cities/{city}/packages"
+                    )
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            PackageCount("Направлений", pkg.destinations?.size ?: 0)
+                            PackageCount("Туров", pkg.tours?.size ?: 0)
+                            PackageCount("Предложений", pkg.vouchers?.size ?: 0)
+                            PackageCount("Билетов", pkg.tickets?.size ?: 0)
+                        }
+                    }
+                }
+            }
+
             // --- Билеты в город
             if (uiState.tickets.isNotEmpty()) {
                 DetailSectionTitle(
@@ -428,6 +457,23 @@ private fun DestinationDetailContent(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PackageCount(label: String, count: Int) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = count.toString(),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

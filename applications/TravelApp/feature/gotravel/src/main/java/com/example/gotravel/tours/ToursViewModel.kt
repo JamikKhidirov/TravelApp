@@ -19,11 +19,25 @@ data class ToursUiState(
     val query: String = "",
     /** Показывать только туры, где ещё есть свободные места. */
     val availableOnly: Boolean = false,
+    /** Поля фильтров «Цена» и «Длительность» (ввод пользователя). */
+    val minPrice: String = "",
+    val maxPrice: String = "",
+    val minDuration: String = "",
+    val maxDuration: String = "",
+    /** Применённые фильтры — уходят в GET /tours/search. */
+    val appliedMinPrice: Double? = null,
+    val appliedMaxPrice: Double? = null,
+    val appliedMinDuration: Int? = null,
+    val appliedMaxDuration: Int? = null,
     /** Рекомендуемые туры (/tours/featured) — витрина над списком. */
     val featured: List<TourDto> = emptyList(),
     val paging: PagingState<TourDto> = PagingState(),
     val total: Int? = null
-)
+) {
+    val hasActiveFilters: Boolean
+        get() = appliedMinPrice != null || appliedMaxPrice != null ||
+            appliedMinDuration != null || appliedMaxDuration != null
+}
 
 /**
  * Список туров.
@@ -81,6 +95,50 @@ class ToursViewModel @Inject constructor(
 
     fun onQueryChange(value: String) = _uiState.update { it.copy(query = value) }
 
+    fun onMinPriceChange(value: String) = _uiState.update {
+        it.copy(minPrice = value.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }.take(9))
+    }
+
+    fun onMaxPriceChange(value: String) = _uiState.update {
+        it.copy(maxPrice = value.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }.take(9))
+    }
+
+    fun onMinDurationChange(value: String) =
+        _uiState.update { it.copy(minDuration = value.filter(Char::isDigit).take(3)) }
+
+    fun onMaxDurationChange(value: String) =
+        _uiState.update { it.copy(maxDuration = value.filter(Char::isDigit).take(3)) }
+
+    /** Применяет цену/длительность: поиск идёт через GET /tours/search. */
+    fun applyFilters() {
+        val state = _uiState.value
+        _uiState.update {
+            it.copy(
+                appliedMinPrice = state.minPrice.replace(',', '.').toDoubleOrNull(),
+                appliedMaxPrice = state.maxPrice.replace(',', '.').toDoubleOrNull(),
+                appliedMinDuration = state.minDuration.toIntOrNull(),
+                appliedMaxDuration = state.maxDuration.toIntOrNull()
+            )
+        }
+        loadPage(page = 1, reset = true)
+    }
+
+    fun clearFilters() {
+        _uiState.update {
+            it.copy(
+                minPrice = "",
+                maxPrice = "",
+                minDuration = "",
+                maxDuration = "",
+                appliedMinPrice = null,
+                appliedMaxPrice = null,
+                appliedMinDuration = null,
+                appliedMaxDuration = null
+            )
+        }
+        loadPage(page = 1, reset = true)
+    }
+
     fun search() = loadPage(page = 1, reset = true)
 
     fun retry() = loadPage(page = 1, reset = true)
@@ -109,7 +167,11 @@ class ToursViewModel @Inject constructor(
                 page = page,
                 destinationId = state.destinationId,
                 query = state.query,
-                available = if (state.availableOnly) true else null
+                available = if (state.availableOnly) true else null,
+                minPrice = state.appliedMinPrice,
+                maxPrice = state.appliedMaxPrice,
+                minDuration = state.appliedMinDuration,
+                maxDuration = state.appliedMaxDuration
             )
             if (serial != requestSerial) return@launch
             when (result) {

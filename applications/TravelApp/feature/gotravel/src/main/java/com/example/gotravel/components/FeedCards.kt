@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImagePainter
 import coil.compose.SubcomposeAsyncImage
 import coil.compose.SubcomposeAsyncImageContent
+import coil.request.ImageRequest
 import com.example.gotravel.common.GotravelAccents
 import com.example.gotravel.common.GotravelImages
 import com.example.gotravel.common.GotravelTag
@@ -55,6 +56,7 @@ import com.example.gotravel.common.asMoney
 import com.example.gotravel.common.asShortDate
 import com.example.gotravel.common.asTime
 import com.example.gotravel.common.daysRu
+import com.example.gotravel.common.revealOnAppear
 import com.example.gotravel.common.nightsRu
 import com.example.gotravel.common.pluralRu
 import com.example.gotravel.common.ticketTypeRu
@@ -86,67 +88,55 @@ fun FeedImage(
     fallbackBackground: Color = GotravelAccents.BlueSoft
 ) {
     val resolved = remember(model) { GotravelImages.coverModel(model) }
-    val hasModel = when (resolved) {
-        null -> false
-        is String -> resolved.isNotBlank()
-        else -> true
+    // Всегда есть локальная обложка: она рисуется, пока Coil грузит фото,
+    // и если ссылки нет или внешний URL не загрузился. Битых картинок не бывает.
+    val fallbackRes = remember(model, contentDescription) {
+        GotravelImages.fallbackCover(model, contentDescription)
     }
-
-    if (!hasModel) {
-        Box(
-            modifier = modifier.background(fallbackBackground),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = fallbackIcon,
-                contentDescription = null,
-                tint = fallbackTint.copy(alpha = 0.75f),
-                modifier = Modifier.size(36.dp)
-            )
-        }
-        return
+    val dataModel: Any = when {
+        resolved == null -> fallbackRes
+        resolved is String && resolved.isBlank() -> fallbackRes
+        else -> resolved
     }
-
-    // Локальная обложка из res/drawable-nodpi: рисуем сразу, без Coil и shimmer.
-    if (resolved is Int) {
-        Image(
-            painter = painterResource(resolved),
-            contentDescription = contentDescription,
-            contentScale = ContentScale.Crop,
-            modifier = modifier
-        )
-        return
-    }
-
     val context = LocalContext.current
     val imageLoader = remember(context) { GotravelImages.loader(context) }
+    val request = remember(context, dataModel) {
+        ImageRequest.Builder(context)
+            .data(dataModel)
+            .crossfade(220)
+            .build()
+    }
 
+    // Все обложки (и локальные, и сетевые) идут через Coil: единый кэш,
+    // плавный crossfade и моментальный fallback из bundled-фото.
     SubcomposeAsyncImage(
-        model = resolved,
+        model = request,
         contentDescription = contentDescription,
         imageLoader = imageLoader,
         contentScale = ContentScale.Crop,
         modifier = modifier,
         loading = {
-            ShimmerBlock(
-                modifier = Modifier.fillMaxSize(),
-                shape = RoundedCornerShape(0.dp)
-            )
-        },
-        error = {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(fallbackBackground),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = fallbackIcon,
-                    contentDescription = null,
-                    tint = fallbackTint.copy(alpha = 0.75f),
-                    modifier = Modifier.size(36.dp)
+            if (dataModel is Int) {
+                Image(
+                    painter = painterResource(dataModel),
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                ShimmerBlock(
+                    modifier = Modifier.fillMaxSize(),
+                    shape = RoundedCornerShape(0.dp)
                 )
             }
+        },
+        error = {
+            Image(
+                painter = painterResource(fallbackRes),
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
         }
     )
 }
@@ -165,6 +155,7 @@ fun DestinationPosterCard(
         modifier = modifier
             .width(176.dp)
             .height(220.dp)
+            .revealOnAppear()
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -291,6 +282,7 @@ fun TourPosterCard(
         interactionSource = interaction,
         modifier = modifier
             .fillMaxWidth()
+            .revealOnAppear()
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -442,6 +434,7 @@ fun TicketPreviewCard(
         interactionSource = interaction,
         modifier = modifier
             .width(256.dp)
+            .revealOnAppear()
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -454,16 +447,29 @@ fun TicketPreviewCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
-                        .background(accent.soft, RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(14.dp))
                 ) {
-                    Icon(
-                        imageVector = accent.icon,
-                        contentDescription = null,
-                        tint = accent.tint,
-                        modifier = Modifier.size(20.dp)
+                    FeedImage(
+                        model = GotravelImages.ticketCover(ticket),
+                        contentDescription = ticket.destinationCity ?: ticket.type.ticketTypeRu(),
+                        modifier = Modifier.fillMaxSize()
                     )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(2.dp)
+                            .size(19.dp)
+                            .background(accent.soft, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = accent.icon,
+                            contentDescription = null,
+                            tint = accent.tint,
+                            modifier = Modifier.size(11.dp)
+                        )
+                    }
                 }
                 Column(
                     modifier = Modifier
@@ -583,6 +589,7 @@ fun FeaturedTourCard(
         interactionSource = interaction,
         modifier = modifier
             .width(236.dp)
+            .revealOnAppear()
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -710,6 +717,7 @@ fun VoucherPreviewCard(
         interactionSource = interaction,
         modifier = modifier
             .width(268.dp)
+            .revealOnAppear()
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale

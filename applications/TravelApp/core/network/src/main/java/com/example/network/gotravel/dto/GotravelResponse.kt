@@ -43,5 +43,10 @@ data class MessageDto(
 )
 
 data class HealthDto(
-    val status: String? = null
+    val status: String? = null,
+    val db: String? = null,
+    val env: String? = null,
+    /** Сервер может вернуть строку вида "12m2s" или число секунд. */
+    val uptime: com.google.gson.JsonElement? = null,
+    val version: String? = null
 )

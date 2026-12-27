@@ -17,6 +17,7 @@ import com.example.network.gotravel.dto.PasskeyLoginBeginRequest
 import com.example.network.gotravel.dto.PasskeyLoginFinishRequest
 import com.example.network.gotravel.dto.PasskeyRegisterFinishRequest
 import com.example.network.gotravel.dto.PasskeyRegistrationBeginDto
+import com.example.network.gotravel.dto.SyncJobDto
 import com.example.network.gotravel.dto.TokenPairDto
 import com.google.gson.JsonObject
 import retrofit2.http.Body
@@ -104,4 +105,20 @@ interface GotravelOAuthApi {
 
     @GET("api/v1/.well-known/openid-configuration")
     suspend fun discovery(): OAuthJson
+}
+
+/**
+ * СИНХРОНИЗАЦИЯ КАТАЛОГА (верхнеуровневые ручки Swagger: /sync, /sync/jobs).
+ * Доступны только роли admin.
+ */
+@GotravelApi
+interface GotravelSyncApi {
+
+    /** POST /api/v1/sync — запустить полную синхронизацию, вернёт отчёт по источникам. */
+    @POST("api/v1/sync")
+    suspend fun triggerSync(): GotravelResponse<JsonObject>
+
+    /** GET /api/v1/sync/jobs — журнал запусков синхронизации. */
+    @GET("api/v1/sync/jobs")
+    suspend fun getSyncJobs(): GotravelResponse<List<SyncJobDto>>
 }

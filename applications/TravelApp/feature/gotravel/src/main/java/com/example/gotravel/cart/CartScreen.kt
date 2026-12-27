@@ -51,6 +51,7 @@ import com.example.gotravel.common.ErrorState
 import com.example.gotravel.common.GotravelAccents
 import com.example.gotravel.common.GotravelHideBarsOnScroll
 import com.example.gotravel.common.GotravelListSkeleton
+import com.example.gotravel.common.GotravelOutlineButton
 import com.example.gotravel.common.GotravelPrimaryButton
 import com.example.gotravel.common.GotravelTextField
 import com.example.gotravel.common.GotravelTopBar
@@ -249,15 +250,29 @@ fun CartScreen(
                     }
 
                     item {
-                        GotravelPrimaryButton(
-                            text = if (uiState.isCheckingOut) "Оформляем…" else "Оформить заказ",
-                            onClick = viewModel::checkout,
-                            loading = uiState.isCheckingOut,
-                            enabled = !uiState.isCheckingOut,
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 4.dp, bottom = 12.dp)
-                        )
+                                .padding(top = 4.dp, bottom = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            GotravelOutlineButton(
+                                text = if (uiState.isClearing) "Очищаем…" else "Очистить корзину",
+                                onClick = viewModel::clearCart,
+                                loading = uiState.isClearing,
+                                enabled = !uiState.isCheckingOut && !uiState.isClearing,
+                                contentColor = MaterialTheme.colorScheme.error,
+                                borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.4f),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            GotravelPrimaryButton(
+                                text = if (uiState.isCheckingOut) "Оформляем…" else "Оформить заказ",
+                                onClick = viewModel::checkout,
+                                loading = uiState.isCheckingOut,
+                                enabled = !uiState.isCheckingOut && !uiState.isClearing,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
             }

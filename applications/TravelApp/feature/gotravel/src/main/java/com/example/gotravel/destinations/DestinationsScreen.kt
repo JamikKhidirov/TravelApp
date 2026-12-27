@@ -1,5 +1,10 @@
 package com.example.gotravel.destinations
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +19,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -21,7 +28,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -31,7 +41,10 @@ import com.example.gotravel.common.EmptyState
 import com.example.gotravel.common.ErrorState
 import com.example.gotravel.common.GotravelFilterChip
 import com.example.gotravel.common.GotravelHideBarsOnScroll
+import com.example.gotravel.common.GotravelOutlineButton
+import com.example.gotravel.common.GotravelPrimaryButton
 import com.example.gotravel.common.GotravelSearchField
+import com.example.gotravel.common.GotravelTextField
 import com.example.gotravel.common.GotravelTopBar
 import com.example.gotravel.common.GotravelTonalButton
 import com.example.gotravel.common.ShimmerCard
@@ -49,6 +62,7 @@ fun DestinationsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val paging = uiState.paging
+    var filtersOpen by rememberSaveable { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
     listState.GotravelHideBarsOnScroll()
@@ -108,6 +122,72 @@ fun DestinationsScreen(
                                         if (uiState.selectedCountry == country) null else country
                                     )
                                 }
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    GotravelFilterChip(
+                        text = if (uiState.hasActiveFilters) "Фильтры · активны" else "Город, рейтинг, цена",
+                        selected = filtersOpen || uiState.hasActiveFilters,
+                        onClick = { filtersOpen = !filtersOpen },
+                        leadingIcon = Icons.Outlined.Tune
+                    )
+                }
+                AnimatedVisibility(
+                    visible = filtersOpen,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(top = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        GotravelTextField(
+                            value = uiState.city,
+                            onValueChange = viewModel::onCityChange,
+                            label = "Город",
+                            placeholder = "Например, Paris",
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GotravelTextField(
+                                value = uiState.minRating,
+                                onValueChange = viewModel::onMinRatingChange,
+                                label = "Рейтинг от (0–5)",
+                                placeholder = "4.5",
+                                modifier = Modifier.weight(1f)
+                            )
+                            GotravelTextField(
+                                value = uiState.maxPrice,
+                                onValueChange = viewModel::onMaxPriceChange,
+                                label = "Цена до",
+                                placeholder = "1000",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GotravelOutlineButton(
+                                text = "Сбросить",
+                                onClick = {
+                                    filtersOpen = false
+                                    viewModel.clearFilters()
+                                },
+                                enabled = uiState.hasActiveFilters,
+                                modifier = Modifier.weight(1f)
+                            )
+                            GotravelPrimaryButton(
+                                text = "Применить",
+                                onClick = {
+                                    filtersOpen = false
+                                    viewModel.applyFilters()
+                                },
+                                modifier = Modifier.weight(1f)
                             )
                         }
                     }

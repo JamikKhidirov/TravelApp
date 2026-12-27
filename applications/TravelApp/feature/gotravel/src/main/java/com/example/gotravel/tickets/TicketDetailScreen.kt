@@ -80,6 +80,8 @@ import com.example.gotravel.common.shimmer
 import com.example.gotravel.common.ticketTypeRu
 import com.example.gotravel.common.travelClassRu
 import com.example.gotravel.common.travelDuration
+import com.example.gotravel.common.GotravelImages
+import com.example.gotravel.components.FeedImage
 import com.example.gotravel.components.TicketAccent
 import com.example.gotravel.components.ticketAccent
 import com.example.network.gotravel.dto.TicketDto
@@ -191,15 +193,22 @@ private fun TicketDetailContent(
                 .height(GotravelHeroHeight)
                 .clip(RoundedCornerShape(bottomStart = 30.dp, bottomEnd = 30.dp))
         ) {
+            FeedImage(
+                model = remember(ticket.id, ticket.destinationCity, ticket.type) {
+                    GotravelImages.ticketCover(ticket)
+                },
+                contentDescription = "$origin — $destination",
+                modifier = Modifier.fillMaxSize()
+            )
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.linearGradient(
                             colors = listOf(
-                                accent.tint,
-                                accent.tint.copy(alpha = 0.82f),
-                                Color(0xFF0B1B3F)
+                                accent.tint.copy(alpha = 0.68f),
+                                accent.tint.copy(alpha = 0.52f),
+                                Color(0xFF0B1B3F).copy(alpha = 0.88f)
                             )
                         )
                     )

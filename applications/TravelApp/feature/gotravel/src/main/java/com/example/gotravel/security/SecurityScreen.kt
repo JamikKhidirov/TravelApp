@@ -2,6 +2,7 @@ package com.example.gotravel.security
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -89,6 +90,8 @@ fun SecurityScreen(
     onBack: () -> Unit,
     onLoginClick: () -> Unit,
     onLoggedOut: () -> Unit,
+    onOpenDevice: (String) -> Unit = {},
+    onOpenMore: () -> Unit = {},
     viewModel: SecurityViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -235,6 +238,7 @@ fun SecurityScreen(
                             DeviceCard(
                                 device = device,
                                 isBusy = uiState.deviceActionId == device.id,
+                                onOpen = { device.id?.let(onOpenDevice) },
                                 onTrust = { viewModel.toggleTrust(device) },
                                 onBlock = { viewModel.toggleBlock(device) },
                                 onDelete = { viewModel.deleteDevice(device) }
@@ -246,6 +250,9 @@ fun SecurityScreen(
                         PushDevicesSection(
                             devices = uiState.pushDevices,
                             isBusy = uiState.isRegisteringPush,
+                            manualToken = uiState.manualPushToken,
+                            onManualTokenChange = viewModel::onManualPushTokenChange,
+                            onRegisterManual = viewModel::registerManualPushToken,
                             onRegister = viewModel::registerCurrentPushDevice,
                             onUnregister = viewModel::unregisterPushDevice
                         )
@@ -275,6 +282,11 @@ fun SecurityScreen(
                             modifier = Modifier.padding(top = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            GotravelOutlineButton(
+                                text = "Все разделы GoTravel · события, passkeys, OAuth, realtime",
+                                onClick = onOpenMore,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                             GotravelOutlineButton(
                                 text = "Выйти на всех устройствах",
                                 onClick = viewModel::logoutAll,
@@ -1061,6 +1073,7 @@ private fun SessionCard(
 private fun DeviceCard(
     device: DeviceDto,
     isBusy: Boolean,
+    onOpen: () -> Unit,
     onTrust: () -> Unit,
     onBlock: () -> Unit,
     onDelete: () -> Unit
@@ -1069,7 +1082,9 @@ private fun DeviceCard(
     val blocked = device.blocked == true
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen),
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -1211,6 +1226,9 @@ private fun DeviceAction(
 private fun PushDevicesSection(
     devices: List<DeviceTokenDto>,
     isBusy: Boolean,
+    manualToken: String,
+    onManualTokenChange: (String) -> Unit,
+    onRegisterManual: () -> Unit,
     onRegister: () -> Unit,
     onUnregister: (String) -> Unit
 ) {
@@ -1263,6 +1281,35 @@ private fun PushDevicesSection(
                     .fillMaxWidth()
                     .padding(top = 12.dp)
             )
+            Text(
+                text = "Если FCM недоступен, вставьте push-токен вручную:",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
+            )
+            GotravelTextField(
+                value = manualToken,
+                onValueChange = onManualTokenChange,
+                label = "Push-токен",
+                placeholder = "fcm-token…",
+                modifier = Modifier.fillMaxWidth()
+            )
+            TextButton(
+                onClick = onRegisterManual,
+                enabled = !isBusy && manualToken.isNotBlank(),
+                modifier = Modifier.padding(top = 2.dp)
+            ) {
+                Text(
+                    text = "Привязать токен к аккаунту",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (!isBusy && manualToken.isNotBlank()) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                    }
+                )
+            }
             devices.forEach { device ->
                 val token = device.token
                 HorizontalDivider(

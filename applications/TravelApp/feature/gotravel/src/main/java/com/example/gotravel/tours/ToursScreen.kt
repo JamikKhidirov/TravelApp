@@ -1,5 +1,10 @@
 package com.example.gotravel.tours
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +21,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -23,7 +29,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,7 +43,10 @@ import com.example.gotravel.common.EmptyState
 import com.example.gotravel.common.ErrorState
 import com.example.gotravel.common.GotravelFilterChip
 import com.example.gotravel.common.GotravelHideBarsOnScroll
+import com.example.gotravel.common.GotravelOutlineButton
+import com.example.gotravel.common.GotravelPrimaryButton
 import com.example.gotravel.common.GotravelSearchField
+import com.example.gotravel.common.GotravelTextField
 import com.example.gotravel.common.GotravelTopBar
 import com.example.gotravel.common.SectionHeader
 import com.example.gotravel.common.ShimmerCard
@@ -61,6 +73,7 @@ fun ToursScreen(
     }
 
     val paging = uiState.paging
+    var filtersOpen by rememberSaveable { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
     listState.GotravelHideBarsOnScroll()
@@ -116,6 +129,74 @@ fun ToursScreen(
                         onClick = { viewModel.setAvailableOnly(true) },
                         leadingIcon = Icons.Outlined.CheckCircle
                     )
+                    GotravelFilterChip(
+                        text = if (uiState.hasActiveFilters) "Фильтры · активны" else "Цена и длительность",
+                        selected = filtersOpen || uiState.hasActiveFilters,
+                        onClick = { filtersOpen = !filtersOpen },
+                        leadingIcon = Icons.Outlined.Tune
+                    )
+                }
+                AnimatedVisibility(
+                    visible = filtersOpen,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(top = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GotravelTextField(
+                                value = uiState.minPrice,
+                                onValueChange = viewModel::onMinPriceChange,
+                                label = "Цена от",
+                                placeholder = "0",
+                                modifier = Modifier.weight(1f)
+                            )
+                            GotravelTextField(
+                                value = uiState.maxPrice,
+                                onValueChange = viewModel::onMaxPriceChange,
+                                label = "Цена до",
+                                placeholder = "5000",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GotravelTextField(
+                                value = uiState.minDuration,
+                                onValueChange = viewModel::onMinDurationChange,
+                                label = "Дней от",
+                                placeholder = "1",
+                                modifier = Modifier.weight(1f)
+                            )
+                            GotravelTextField(
+                                value = uiState.maxDuration,
+                                onValueChange = viewModel::onMaxDurationChange,
+                                label = "Дней до",
+                                placeholder = "14",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GotravelOutlineButton(
+                                text = "Сбросить",
+                                onClick = {
+                                    filtersOpen = false
+                                    viewModel.clearFilters()
+                                },
+                                enabled = uiState.hasActiveFilters,
+                                modifier = Modifier.weight(1f)
+                            )
+                            GotravelPrimaryButton(
+                                text = "Применить",
+                                onClick = {
+                                    filtersOpen = false
+                                    viewModel.applyFilters()
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
                 }
                 if (uiState.total != null) {
                     Text(
@@ -141,6 +222,7 @@ fun ToursScreen(
                 val showFeatured = destinationId.isNullOrBlank() &&
                     uiState.query.isBlank() &&
                     !uiState.availableOnly &&
+                    !uiState.hasActiveFilters &&
                     uiState.featured.isNotEmpty()
                 if (showFeatured) {
                     item(key = "featured_header") {

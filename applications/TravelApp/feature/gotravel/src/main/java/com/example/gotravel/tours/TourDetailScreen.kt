@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.CreditCard
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.LocalOffer
 import androidx.compose.material.icons.outlined.Lock
@@ -56,6 +57,7 @@ import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -217,7 +219,8 @@ fun TourDetailScreen(
                     onToggleReviewForm = viewModel::toggleReviewForm,
                     onRatingChange = viewModel::onRatingChange,
                     onCommentChange = viewModel::onCommentChange,
-                    onSubmitReview = viewModel::submitReview
+                    onSubmitReview = viewModel::submitReview,
+                    onDeleteReview = viewModel::deleteReview
                 )
             }
 
@@ -347,7 +350,8 @@ private fun TourDetailContent(
     onToggleReviewForm: () -> Unit,
     onRatingChange: (Int) -> Unit,
     onCommentChange: (String) -> Unit,
-    onSubmitReview: () -> Unit
+    onSubmitReview: () -> Unit,
+    onDeleteReview: (String) -> Unit
 ) {
     val scrollState = rememberScrollState()
     val parallax by remember {
@@ -627,7 +631,14 @@ private fun TourDetailContent(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         reviews.forEach { review ->
-                            ReviewItem(review = review)
+                            val isMine = review.userId != null && review.userId == uiState.myUserId
+                            ReviewItem(
+                                review = review,
+                                canDelete = isMine,
+                                isDeleting = uiState.deletingReviewId != null &&
+                                    uiState.deletingReviewId == review.id,
+                                onDelete = { review.id?.let(onDeleteReview) }
+                            )
                         }
                     }
                 }
@@ -1584,7 +1595,12 @@ private fun ratingLabel(rating: Int): String = when (rating) {
 }
 
 @Composable
-private fun ReviewItem(review: ReviewDto) {
+private fun ReviewItem(
+    review: ReviewDto,
+    canDelete: Boolean = false,
+    isDeleting: Boolean = false,
+    onDelete: () -> Unit = {}
+) {
     val rating = review.rating?.coerceIn(0, 5) ?: 0
     val palette = listOf(
         GotravelAccents.Blue to GotravelAccents.BlueSoft,
@@ -1656,6 +1672,22 @@ private fun ReviewItem(review: ReviewDto) {
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (canDelete) {
+                    IconButton(
+                        onClick = onDelete,
+                        enabled = !isDeleting,
+                        modifier = Modifier.padding(start = 2.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Delete,
+                            contentDescription = "Удалить отзыв",
+                            tint = MaterialTheme.colorScheme.error.copy(
+                                alpha = if (isDeleting) 0.4f else 0.9f
+                            ),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
 
             val reviewComment = review.comment?.takeIf { it.isNotBlank() }

@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.DirectionsBus
 import androidx.compose.material.icons.outlined.Flight
 import androidx.compose.material.icons.outlined.FlightLand
@@ -183,6 +184,26 @@ fun TicketsScreen(
                             )
                         }
 
+                        GotravelTextField(
+                            value = uiState.from,
+                            onValueChange = viewModel::onFromChange,
+                            label = "Дата отправления от (необязательно)",
+                            placeholder = "ГГГГ-ММ-ДД",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.CalendarMonth,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { viewModel.search() })
+                        )
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -205,7 +226,9 @@ fun TicketsScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
-                            if (uiState.origin.isNotBlank() || uiState.destination.isNotBlank()) {
+                            if (uiState.origin.isNotBlank() || uiState.destination.isNotBlank() ||
+                                uiState.from.isNotBlank()
+                            ) {
                                 TextButton(
                                     onClick = viewModel::clearRoute,
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
@@ -259,6 +282,7 @@ fun TicketsScreen(
                         text = buildString {
                             append("Найдено билетов: ${uiState.total}")
                             if (routeLabel.isNotBlank()) append(" · $routeLabel")
+                            uiState.appliedFrom?.let { append(" · от $it") }
                         },
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

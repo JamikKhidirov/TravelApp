@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.NearMe
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Flight
 import androidx.compose.material.icons.outlined.FlightLand
 import androidx.compose.material.icons.outlined.FlightTakeoff
@@ -83,6 +84,7 @@ import com.example.gotravel.common.GotravelTextField
 import com.example.gotravel.common.SectionHeader
 import com.example.gotravel.common.pressScaleClickable
 import com.example.gotravel.common.rememberPressScale
+import com.example.gotravel.common.revealOnAppear
 import com.example.gotravel.common.shimmer
 import com.example.gotravel.components.DestinationPosterCard
 import com.example.gotravel.components.FeaturedTourCard
@@ -180,7 +182,8 @@ fun HomeScreen(
                     onTours = { navController.navigate(GotravelRoute.Tours()) },
                     onTickets = { navController.navigate(GotravelRoute.Tickets()) },
                     onDestinations = { navController.navigate(GotravelRoute.Destinations) },
-                    onCart = { navController.navigate(GotravelRoute.Cart) }
+                    onCart = { navController.navigate(GotravelRoute.Cart) },
+                    onMore = { navController.navigate(GotravelRoute.More) }
                 )
             }
 
@@ -538,6 +541,7 @@ private fun HomeFlightSearchCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .revealOnAppear(index = 1)
             .padding(start = 20.dp, end = 20.dp, top = 16.dp),
         shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -654,6 +658,7 @@ private fun HomeSearchBlock(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .revealOnAppear(index = 0)
             .padding(start = 20.dp, end = 20.dp, top = 16.dp)
     ) {
         Text(
@@ -729,13 +734,15 @@ private fun ServiceTiles(
     onTours: () -> Unit,
     onTickets: () -> Unit,
     onDestinations: () -> Unit,
-    onCart: () -> Unit
+    onCart: () -> Unit,
+    onMore: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp)
+            .revealOnAppear(index = 2)
+            .padding(horizontal = 12.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         ServiceTile(
             label = "Туры",
@@ -769,6 +776,14 @@ private fun ServiceTiles(
             onClick = onCart,
             modifier = Modifier.weight(1f)
         )
+        ServiceTile(
+            label = "Ещё",
+            icon = Icons.Outlined.Apps,
+            tint = GotravelAccents.Amber,
+            background = GotravelAccents.AmberSoft,
+            onClick = onMore,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 
@@ -783,6 +798,7 @@ private fun ServiceTile(
 ) {
     Column(
         modifier = modifier
+            .revealOnAppear(index = 3)
             .pressScaleClickable(
                 onClick = onClick,
                 pressedScale = 0.94f,
@@ -794,8 +810,8 @@ private fun ServiceTile(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(62.dp)
-                .background(background, RoundedCornerShape(18.dp)),
+                .height(56.dp)
+                .background(background, RoundedCornerShape(17.dp)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -808,7 +824,7 @@ private fun ServiceTile(
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            fontSize = 11.sp,
+            fontSize = 10.5.sp,
             color = MaterialTheme.colorScheme.onBackground,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
@@ -848,6 +864,7 @@ private fun TravelCta(
         interactionSource = interaction,
         modifier = Modifier
             .fillMaxWidth()
+            .revealOnAppear()
             .padding(start = 16.dp, end = 16.dp, top = 26.dp)
             .graphicsLayer {
                 scaleX = scale

@@ -10,8 +10,12 @@ import com.example.network.gotravel.realtime.GotravelRealtimeClient
 import com.example.network.gotravel.service.GotravelAuthApi
 import com.example.network.gotravel.service.GotravelAdminApi
 import com.example.network.gotravel.service.GotravelBookingApi
+import com.example.network.gotravel.service.GotravelEventsApi
+import com.example.network.gotravel.service.GotravelOAuthApi
+import com.example.network.gotravel.service.GotravelPasskeysApi
 import com.example.network.gotravel.service.GotravelReviewsApi
 import com.example.network.gotravel.service.GotravelSecurityApi
+import com.example.network.gotravel.service.GotravelSyncApi
 import com.example.network.gotravel.service.GotravelSystemApi
 import com.example.network.gotravel.service.GotravelTicketsApi
 import com.example.network.gotravel.service.GotravelTravelApi
@@ -124,5 +128,25 @@ object GotravelNetworkModule {
     @Provides
     @Singleton
     fun provideGotravelAdminApi(@GotravelApi retrofit: Retrofit): GotravelAdminApi =
+        retrofit.create()
+
+    @Provides
+    @Singleton
+    fun provideGotravelEventsApi(@GotravelApi retrofit: Retrofit): GotravelEventsApi =
+        retrofit.create()
+
+    @Provides
+    @Singleton
+    fun provideGotravelPasskeysApi(@GotravelApi retrofit: Retrofit): GotravelPasskeysApi =
+        retrofit.create()
+
+    @Provides
+    @Singleton
+    fun provideGotravelOAuthApi(@GotravelApi retrofit: Retrofit): GotravelOAuthApi =
+        retrofit.create()
+
+    @Provides
+    @Singleton
+    fun provideGotravelSyncApi(@GotravelApi retrofit: Retrofit): GotravelSyncApi =
         retrofit.create()
 }

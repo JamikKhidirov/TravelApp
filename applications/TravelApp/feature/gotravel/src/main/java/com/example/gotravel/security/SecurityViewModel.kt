@@ -46,6 +46,8 @@ data class SecurityUiState(
     val isLoggingOut: Boolean = false,
     val isLoggingOutOthers: Boolean = false,
     val isRegisteringPush: Boolean = false,
+    /** Ручной ввод push-токена (если FCM недоступен, например без google-services.json). */
+    val manualPushToken: String = "",
     val message: String? = null,
     val loggedOut: Boolean = false,
 
@@ -485,27 +487,47 @@ class SecurityViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isRegisteringPush = false,
-                        message = "Не удалось получить push-токен устройства"
+                        message = "FCM-токен недоступен — введите push-токен вручную ниже"
                     )
                 }
                 return@launch
             }
-            when (val result = repository.registerPushDevice(token)) {
-                is GotravelResult.Success -> {
-                    val devices = repository.getPushDevices()
-                    _uiState.update { state ->
-                        state.copy(
-                            isRegisteringPush = false,
-                            pushDevices = (devices as? GotravelResult.Success)?.data
-                                ?: state.pushDevices,
-                            message = "Push-уведомления подключены"
-                        )
-                    }
-                }
+            performPushRegistration(token)
+        }
+    }
 
-                is GotravelResult.Failure -> _uiState.update {
-                    it.copy(isRegisteringPush = false, message = result.message)
+    fun onManualPushTokenChange(value: String) =
+        _uiState.update { it.copy(manualPushToken = value.trim().take(512)) }
+
+    /** Регистрирует введённый вручную push-токен (POST /devices). */
+    fun registerManualPushToken() {
+        if (_uiState.value.isRegisteringPush) return
+        val token = _uiState.value.manualPushToken.trim()
+        if (token.isBlank()) {
+            _uiState.update { it.copy(message = "Введите push-токен") }
+            return
+        }
+        _uiState.update { it.copy(isRegisteringPush = true) }
+        viewModelScope.launch { performPushRegistration(token) }
+    }
+
+    private suspend fun performPushRegistration(token: String) {
+        when (val result = repository.registerPushDevice(token)) {
+            is GotravelResult.Success -> {
+                val devices = repository.getPushDevices()
+                _uiState.update { state ->
+                    state.copy(
+                        isRegisteringPush = false,
+                        manualPushToken = "",
+                        pushDevices = (devices as? GotravelResult.Success)?.data
+                            ?: state.pushDevices,
+                        message = "Push-уведомления подключены"
+                    )
                 }
+            }
+
+            is GotravelResult.Failure -> _uiState.update {
+                it.copy(isRegisteringPush = false, message = result.message)
             }
         }
     }

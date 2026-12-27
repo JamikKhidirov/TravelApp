@@ -6,6 +6,8 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -27,6 +29,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.example.gotravel.admin.AdminScreen
 import com.example.gotravel.auth.AuthScreen
 import com.example.gotravel.cart.CartScreen
 import com.example.gotravel.common.GotravelChromeController
@@ -35,8 +38,16 @@ import com.example.gotravel.common.LocalGotravelChrome
 import com.example.gotravel.components.GotravelBottomBar
 import com.example.gotravel.destinations.DestinationDetailScreen
 import com.example.gotravel.destinations.DestinationsScreen
+import com.example.gotravel.developer.DeveloperScreen
+import com.example.gotravel.diagnostics.DiagnosticsScreen
+import com.example.gotravel.events.EventsScreen
 import com.example.gotravel.home.HomeScreen
+import com.example.gotravel.more.MoreScreen
+import com.example.gotravel.orders.OrderDetailScreen
 import com.example.gotravel.orders.OrdersScreen
+import com.example.gotravel.passkeys.PasskeysScreen
+import com.example.gotravel.realtime.RealtimeScreen
+import com.example.gotravel.security.DeviceDetailScreen
 import com.example.gotravel.security.SecurityScreen
 import com.example.gotravel.tickets.TicketDetailScreen
 import com.example.gotravel.tickets.TicketsScreen
@@ -73,7 +84,16 @@ fun GotravelNavGraph(
         destination?.hasRoute(GotravelRoute.VoucherDetail::class) == true ||
         destination?.hasRoute(GotravelRoute.DestinationDetail::class) == true ||
         destination?.hasRoute(GotravelRoute.Orders::class) == true ||
-        destination?.hasRoute(GotravelRoute.Destinations::class) == true
+        destination?.hasRoute(GotravelRoute.OrderDetail::class) == true ||
+        destination?.hasRoute(GotravelRoute.DeviceDetail::class) == true ||
+        destination?.hasRoute(GotravelRoute.Destinations::class) == true ||
+        destination?.hasRoute(GotravelRoute.More::class) == true ||
+        destination?.hasRoute(GotravelRoute.Events::class) == true ||
+        destination?.hasRoute(GotravelRoute.Passkeys::class) == true ||
+        destination?.hasRoute(GotravelRoute.Developer::class) == true ||
+        destination?.hasRoute(GotravelRoute.Admin::class) == true ||
+        destination?.hasRoute(GotravelRoute.Diagnostics::class) == true ||
+        destination?.hasRoute(GotravelRoute.Realtime::class) == true
 
     val selectedRoute: GotravelRoute = when {
         destination?.hasRoute(GotravelRoute.Tours::class) == true -> GotravelRoute.Tours()
@@ -305,7 +325,21 @@ fun GotravelNavGraph(
                 composable<GotravelRoute.Orders> {
                     OrdersScreen(
                         onBack = { navController.popBackStack() },
-                        onLoginClick = { navController.navigate(GotravelRoute.Auth) }
+                        onLoginClick = { navController.navigate(GotravelRoute.Auth) },
+                        onOpenOrder = { orderId ->
+                            navController.navigate(GotravelRoute.OrderDetail(orderId))
+                        }
+                    )
+                }
+
+                composable<GotravelRoute.OrderDetail> { entry ->
+                    val route = entry.toRoute<GotravelRoute.OrderDetail>()
+                    OrderDetailScreen(
+                        orderId = route.orderId,
+                        onBack = { navController.popBackStack() },
+                        onOpenTour = { tourId ->
+                            navController.navigate(GotravelRoute.TourDetail(tourId))
+                        }
                     )
                 }
 
@@ -325,8 +359,76 @@ fun GotravelNavGraph(
                                 }
                                 launchSingleTop = true
                             }
-                        }
+                        },
+                        onOpenDevice = { deviceId ->
+                            navController.navigate(GotravelRoute.DeviceDetail(deviceId))
+                        },
+                        onOpenMore = { navController.navigate(GotravelRoute.More) }
                     )
+                }
+
+                composable<GotravelRoute.DeviceDetail> { entry ->
+                    val route = entry.toRoute<GotravelRoute.DeviceDetail>()
+                    DeviceDetailScreen(
+                        deviceId = route.deviceId,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable<GotravelRoute.More> {
+                    MoreScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenEvents = { navController.navigate(GotravelRoute.Events) },
+                        onOpenPasskeys = { navController.navigate(GotravelRoute.Passkeys) },
+                        onOpenDeveloper = { navController.navigate(GotravelRoute.Developer) },
+                        onOpenAdmin = { navController.navigate(GotravelRoute.Admin) },
+                        onOpenDiagnostics = { navController.navigate(GotravelRoute.Diagnostics) },
+                        onOpenRealtime = { navController.navigate(GotravelRoute.Realtime) },
+                        onOpenOrders = { navController.navigate(GotravelRoute.Orders) },
+                        onOpenSecurity = {
+                            navController.navigate(GotravelRoute.Security) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    saveState = true
+                                }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        onLoginClick = { navController.navigate(GotravelRoute.Auth) }
+                    )
+                }
+
+                composable<GotravelRoute.Events> {
+                    EventsScreen(onBack = { navController.popBackStack() })
+                }
+
+                composable<GotravelRoute.Passkeys> {
+                    PasskeysScreen(
+                        onBack = { navController.popBackStack() },
+                        onLoginClick = { navController.navigate(GotravelRoute.Auth) }
+                    )
+                }
+
+                composable<GotravelRoute.Developer> {
+                    DeveloperScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenAuth = { navController.navigate(GotravelRoute.Auth) }
+                    )
+                }
+
+                composable<GotravelRoute.Admin> {
+                    AdminScreen(
+                        onBack = { navController.popBackStack() },
+                        onLoginClick = { navController.navigate(GotravelRoute.Auth) }
+                    )
+                }
+
+                composable<GotravelRoute.Diagnostics> {
+                    DiagnosticsScreen(onBack = { navController.popBackStack() })
+                }
+
+                composable<GotravelRoute.Realtime> {
+                    RealtimeScreen(onBack = { navController.popBackStack() })
                 }
             }
         }
@@ -347,6 +449,12 @@ private fun tabEnterTransition(): EnterTransition =
             easing = GotravelMotion.Emphasized
         ),
         initialOffsetY = { it / 28 }
+    ) + scaleIn(
+        animationSpec = tween(
+            durationMillis = GotravelMotion.DURATION_SLOW,
+            easing = GotravelMotion.Emphasized
+        ),
+        initialScale = 0.985f
     )
 
 private fun tabExitTransition(): ExitTransition =
@@ -355,6 +463,12 @@ private fun tabExitTransition(): ExitTransition =
             durationMillis = GotravelMotion.DURATION_FAST,
             easing = GotravelMotion.Exit
         )
+    ) + scaleOut(
+        animationSpec = tween(
+            durationMillis = GotravelMotion.DURATION_MEDIUM,
+            easing = GotravelMotion.Exit
+        ),
+        targetScale = 0.99f
     )
 
 /* ---------- Переходы «вглубь»: пуш влево и обратный поп вправо ---------- */
@@ -367,38 +481,18 @@ private fun detailEnterTransition(): EnterTransition =
         )
     ) + slideInHorizontally(
         animationSpec = tween(
-            durationMillis = 320,
+            durationMillis = 340,
             easing = GotravelMotion.Emphasized
         )
-    ) { it / 5 }
+    ) { it / 5 } + scaleIn(
+        animationSpec = tween(
+            durationMillis = 340,
+            easing = GotravelMotion.Emphasized
+        ),
+        initialScale = 0.94f
+    )
 
 private fun detailExitTransition(): ExitTransition =
-    fadeOut(
-        animationSpec = tween(
-            durationMillis = 200,
-            easing = GotravelMotion.Exit
-        )
-    ) + slideOutHorizontally(
-        animationSpec = tween(
-            durationMillis = 260,
-            easing = GotravelMotion.Exit
-        )
-    ) { -it / 14 }
-
-private fun detailPopEnterTransition(): EnterTransition =
-    fadeIn(
-        animationSpec = tween(
-            durationMillis = 240,
-            easing = GotravelMotion.Emphasized
-        )
-    ) + slideInHorizontally(
-        animationSpec = tween(
-            durationMillis = 300,
-            easing = GotravelMotion.Emphasized
-        )
-    ) { -it / 6 }
-
-private fun detailPopExitTransition(): ExitTransition =
     fadeOut(
         animationSpec = tween(
             durationMillis = 200,
@@ -409,4 +503,48 @@ private fun detailPopExitTransition(): ExitTransition =
             durationMillis = 280,
             easing = GotravelMotion.Exit
         )
-    ) { it / 5 }
+    ) { -it / 14 } + scaleOut(
+        animationSpec = tween(
+            durationMillis = 280,
+            easing = GotravelMotion.Exit
+        ),
+        targetScale = 0.96f
+    )
+
+private fun detailPopEnterTransition(): EnterTransition =
+    fadeIn(
+        animationSpec = tween(
+            durationMillis = 240,
+            easing = GotravelMotion.Emphasized
+        )
+    ) + slideInHorizontally(
+        animationSpec = tween(
+            durationMillis = 320,
+            easing = GotravelMotion.Emphasized
+        )
+    ) { -it / 6 } + scaleIn(
+        animationSpec = tween(
+            durationMillis = 320,
+            easing = GotravelMotion.Emphasized
+        ),
+        initialScale = 0.97f
+    )
+
+private fun detailPopExitTransition(): ExitTransition =
+    fadeOut(
+        animationSpec = tween(
+            durationMillis = 200,
+            easing = GotravelMotion.Exit
+        )
+    ) + slideOutHorizontally(
+        animationSpec = tween(
+            durationMillis = 300,
+            easing = GotravelMotion.Exit
+        )
+    ) { it / 5 } + scaleOut(
+        animationSpec = tween(
+            durationMillis = 300,
+            easing = GotravelMotion.Exit
+        ),
+        targetScale = 0.95f
+    )

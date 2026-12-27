@@ -46,6 +46,7 @@ data class CartUiState(
     val children: String = "0",
 
     val isCheckingOut: Boolean = false,
+    val isClearing: Boolean = false,
     val checkoutError: String? = null,
     val createdOrder: OrderDto? = null
 ) {
@@ -163,6 +164,24 @@ class CartViewModel @Inject constructor(
             if (result is GotravelResult.Failure) {
                 _uiState.update { it.copy(error = result.message) }
                 load()
+            }
+        }
+    }
+
+    /** Полностью очищает корзину на сервере (DELETE /cart). */
+    fun clearCart() {
+        val state = _uiState.value
+        if (state.isClearing || state.isCheckingOut || state.lines.isEmpty()) return
+        _uiState.update { it.copy(isClearing = true, error = null) }
+        viewModelScope.launch {
+            when (val result = repository.clearCart()) {
+                is GotravelResult.Success -> _uiState.update {
+                    it.copy(isClearing = false, lines = emptyList(), error = null)
+                }
+
+                is GotravelResult.Failure -> _uiState.update {
+                    it.copy(isClearing = false, error = result.message)
+                }
             }
         }
     }

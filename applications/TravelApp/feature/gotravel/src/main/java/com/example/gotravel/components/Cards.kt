@@ -2,12 +2,14 @@ package com.example.gotravel.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,9 +42,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.gotravel.common.GotravelAccents
+import com.example.gotravel.common.GotravelImages
 import com.example.gotravel.common.GotravelOutlineButton
 import com.example.gotravel.common.GotravelPrimaryButton
 import com.example.gotravel.common.GotravelTag
+import com.example.gotravel.common.revealOnAppear
 import com.example.gotravel.common.IconTile
 import com.example.gotravel.common.asDate
 import com.example.gotravel.common.asDateTime
@@ -77,6 +81,7 @@ fun DestinationCard(
         interactionSource = interaction,
         modifier = modifier
             .fillMaxWidth()
+            .revealOnAppear()
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -173,6 +178,7 @@ fun TourCard(
         interactionSource = interaction,
         modifier = modifier
             .fillMaxWidth()
+            .revealOnAppear()
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -271,6 +277,7 @@ fun TicketCard(
         interactionSource = interaction,
         modifier = modifier
             .fillMaxWidth()
+            .revealOnAppear()
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -281,14 +288,32 @@ fun TicketCard(
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconTile(
-                    icon = accent.icon,
-                    tint = accent.tint,
-                    background = accent.soft,
-                    size = 42.dp,
-                    iconSize = 21.dp,
-                    shape = RoundedCornerShape(13.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                ) {
+                    FeedImage(
+                        model = GotravelImages.ticketCover(ticket),
+                        contentDescription = ticket.destinationCity ?: ticket.type.ticketTypeRu(),
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(3.dp)
+                            .size(20.dp)
+                            .background(accent.soft, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = accent.icon,
+                            contentDescription = null,
+                            tint = accent.tint,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                }
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -413,11 +438,21 @@ fun OrderCard(
     modifier: Modifier = Modifier,
     isCancelling: Boolean = false,
     onPay: () -> Unit = {},
-    isPaying: Boolean = false
+    isPaying: Boolean = false,
+    onOpen: (() -> Unit)? = null
 ) {
     val statusAccent = orderStatusAccent(order.status)
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .revealOnAppear()
+            .then(
+                if (onOpen != null) {
+                    Modifier.clickable(onClick = onOpen)
+                } else {
+                    Modifier
+                }
+            ),
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)

@@ -3,6 +3,7 @@ package com.example.gotravel.destinations
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.gotravel.data.GotravelRepository
+import com.example.network.gotravel.dto.CityPackagesDto
 import com.example.network.gotravel.dto.DestinationDto
 import com.example.network.gotravel.dto.TicketDto
 import com.example.network.gotravel.dto.TourDto
@@ -26,6 +27,8 @@ data class DestinationDetailUiState(
     val vouchers: List<VoucherDto> = emptyList(),
     /** Билеты в город направления: GET /tickets?destination=... */
     val tickets: List<TicketDto> = emptyList(),
+    /** Агрегированные пакеты города: GET /cities/{city}/packages. */
+    val packages: CityPackagesDto? = null,
     val error: String? = null
 )
 
@@ -88,11 +91,21 @@ class DestinationDetailViewModel @Inject constructor(
                         pageSize = 8
                     )
                 }
+                val cityName = destination.city?.takeIf { it.isNotBlank() }
+                    ?: destination.name?.takeIf { it.isNotBlank() }
                 val ticketsDeferred = async {
-                    val city = destination.city?.takeIf { it.isNotBlank() } ?: return@async null
+                    val city = cityName ?: return@async null
                     repository.getTickets(page = 1, destination = city)
                 }
+                val packagesDeferred = async {
+                    val city = cityName ?: return@async null
+                    repository.getCityPackages(city)
+                }
 
+                val packages = when (val r = packagesDeferred.await()) {
+                    is GotravelResult.Success -> r.data
+                    else -> null
+                }
                 val tours = when (val r = toursDeferred.await()) {
                     is GotravelResult.Success -> r.data.items.take(10)
                     is GotravelResult.Failure -> emptyList()
@@ -110,7 +123,12 @@ class DestinationDetailViewModel @Inject constructor(
                 }
 
                 _uiState.update {
-                    it.copy(tours = tours, vouchers = vouchers, tickets = tickets)
+                    it.copy(
+                        tours = tours,
+                        vouchers = vouchers,
+                        tickets = tickets,
+                        packages = packages
+                    )
                 }
             }
         }

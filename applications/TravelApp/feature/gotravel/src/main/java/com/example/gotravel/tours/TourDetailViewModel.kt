@@ -36,7 +36,10 @@ data class TourDetailUiState(
     val rating: Int = 5,
     val comment: String = "",
     val isSubmittingReview: Boolean = false,
-    val isReviewFormOpen: Boolean = false
+    val isReviewFormOpen: Boolean = false,
+    /** id текущего пользователя — чтобы показать удаление только у своих отзывов. */
+    val myUserId: String? = null,
+    val deletingReviewId: String? = null
 )
 
 /**
@@ -96,8 +99,20 @@ class TourDetailViewModel @Inject constructor(
         if (authorized && _uiState.value.requireLogin) {
             _uiState.update { it.copy(requireLogin = false) }
         }
-        if (authorized && !wasAuthorized) refreshInCart()
+        if (authorized && !wasAuthorized) {
+            refreshInCart()
+            refreshMe()
+        }
         wasAuthorized = authorized
+    }
+
+    private fun refreshMe() {
+        if (!repository.isAuthorized) return
+        viewModelScope.launch {
+            val me = (repository.me() as? GotravelResult.Success)?.data ?: return@launch
+            val myUserId = me.user?.id ?: me.userId
+            if (myUserId != null) _uiState.update { it.copy(myUserId = myUserId) }
+        }
     }
 
     fun addToCart() {
@@ -180,6 +195,28 @@ class TourDetailViewModel @Inject constructor(
         }
     }
 
+    /** Удаление собственного отзыва (DELETE /reviews/{id}). */
+    fun deleteReview(reviewId: String) {
+        val state = _uiState.value
+        if (state.deletingReviewId != null || reviewId.isBlank()) return
+        _uiState.update { it.copy(deletingReviewId = reviewId) }
+        viewModelScope.launch {
+            when (val result = repository.deleteReview(reviewId)) {
+                is GotravelResult.Success -> _uiState.update {
+                    it.copy(
+                        deletingReviewId = null,
+                        reviews = it.reviews.filterNot { review -> review.id == reviewId },
+                        message = "Отзыв удалён"
+                    )
+                }
+
+                is GotravelResult.Failure -> _uiState.update {
+                    it.copy(deletingReviewId = null, message = result.message)
+                }
+            }
+        }
+    }
+
     private fun load() {
         val id = tourId ?: return
         viewModelScope.launch {
@@ -221,8 +258,15 @@ class TourDetailViewModel @Inject constructor(
             } else {
                 null
             }
+            val meDeferred = if (repository.isAuthorized) {
+                async { repository.me() }
+            } else {
+                null
+            }
 
             val reviews = reviewsDeferred.await().dataOrNull().orEmpty()
+            val me = meDeferred?.await()?.dataOrNull()
+            val myUserId = me?.user?.id ?: me?.userId
             val destination = destinationDeferred?.await()?.dataOrNull()
             val vouchers = vouchersDeferred?.await()?.dataOrNull()?.items.orEmpty()
                 .filter { it.isActive != false }
@@ -253,6 +297,7 @@ class TourDetailViewModel @Inject constructor(
                     vouchers = vouchers.take(6),
                     similarTours = similar,
                     isInCart = state.isInCart || inCart,
+                    myUserId = myUserId,
                     isLoading = false,
                     error = null
                 )

@@ -18,9 +18,19 @@ data class DestinationsUiState(
     /** Страны из /destinations/countries для быстрого фильтра-чипов. */
     val countries: List<String> = emptyList(),
     val selectedCountry: String? = null,
+    /** Доп. фильтры поиска: город, минимальный рейтинг, максимальная цена. */
+    val city: String = "",
+    val minRating: String = "",
+    val maxPrice: String = "",
+    val appliedCity: String? = null,
+    val appliedMinRating: Double? = null,
+    val appliedMaxPrice: Double? = null,
     val paging: PagingState<DestinationDto> = PagingState(),
     val total: Int? = null
-)
+) {
+    val hasActiveFilters: Boolean
+        get() = appliedCity != null || appliedMinRating != null || appliedMaxPrice != null
+}
 
 /**
  * Направления: публичная ручка, работает без логина.
@@ -69,6 +79,42 @@ class DestinationsViewModel @Inject constructor(
         _uiState.update { it.copy(query = value) }
     }
 
+    fun onCityChange(value: String) = _uiState.update { it.copy(city = value.take(48)) }
+
+    fun onMinRatingChange(value: String) = _uiState.update {
+        it.copy(minRating = value.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }.take(3))
+    }
+
+    fun onMaxPriceChange(value: String) = _uiState.update {
+        it.copy(maxPrice = value.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }.take(9))
+    }
+
+    fun applyFilters() {
+        val state = _uiState.value
+        _uiState.update {
+            it.copy(
+                appliedCity = state.city.trim().takeIf { v -> v.isNotBlank() },
+                appliedMinRating = state.minRating.replace(',', '.').toDoubleOrNull()?.coerceIn(0.0, 5.0),
+                appliedMaxPrice = state.maxPrice.replace(',', '.').toDoubleOrNull()
+            )
+        }
+        loadPage(page = 1, reset = true)
+    }
+
+    fun clearFilters() {
+        _uiState.update {
+            it.copy(
+                city = "",
+                minRating = "",
+                maxPrice = "",
+                appliedCity = null,
+                appliedMinRating = null,
+                appliedMaxPrice = null
+            )
+        }
+        loadPage(page = 1, reset = true)
+    }
+
     fun search() = loadPage(page = 1, reset = true)
 
     fun retry() = loadPage(page = 1, reset = true)
@@ -97,7 +143,10 @@ class DestinationsViewModel @Inject constructor(
                 val result = repository.getDestinations(
                     page = page,
                     query = state.query,
-                    country = state.selectedCountry
+                    country = state.selectedCountry,
+                    city = state.appliedCity,
+                    minRating = state.appliedMinRating,
+                    maxPrice = state.appliedMaxPrice
                 )
             ) {
                 is GotravelResult.Success -> {

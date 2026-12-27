@@ -50,6 +50,24 @@ suspend fun <T : Any> gotravelCall(
 }
 
 /**
+ * Для ручек, которые возвращают список без пагинации.
+ * Пустой список сервер часто присылает как `"data": null` — это успех.
+ */
+suspend fun <T : Any> gotravelListData(
+    block: suspend () -> GotravelResponse<List<T>>
+): GotravelResult<List<T>> = try {
+    val response = block()
+    when {
+        response.success -> GotravelResult.Success(response.data.orEmpty())
+        else -> GotravelResult.Failure(response.error ?: "Неизвестная ошибка сервера")
+    }
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Throwable) {
+    GotravelResult.Failure(messageOf(e), codeOf(e), e is IOException)
+}
+
+/**
  * Для ручек-действий (delete/update/cancel/clear): сервер возвращает
  * `data = {"message": "..."}`, а экрану важен только факт успеха.
  */
@@ -78,19 +96,55 @@ suspend fun gotravelUnit(
     GotravelResult.Failure(messageOf(e), codeOf(e), e is IOException)
 }
 
+/**
+ * Для «сырых» ручек, которые отвечают без общего конверта Response
+ * (OAuth token / userinfo / jwks / OIDC discovery, health-check версии).
+ */
+suspend fun <T : Any> gotravelRawCall(
+    block: suspend () -> T
+): GotravelResult<T> = try {
+    GotravelResult.Success(block())
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Throwable) {
+    GotravelResult.Failure(messageOf(e), codeOf(e), e is IOException)
+}
+
+/** Сырой вызов, где сервер может вернуть null/пустое тело — считаем это успехом. */
+suspend fun <T : Any> gotravelRawNullableCall(
+    block: suspend () -> T?
+): GotravelResult<T?> = try {
+    GotravelResult.Success(block())
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Throwable) {
+    GotravelResult.Failure(messageOf(e), codeOf(e), e is IOException)
+}
+
 internal fun codeOf(e: Throwable): Int? = (e as? HttpException)?.code()
 
 internal fun messageOf(e: Throwable): String = when (e) {
     is IOException -> "Нет связи с сервером. Проверьте, что он запущен и baseUrl верный."
-    is HttpException -> when (e.code()) {
-        400 -> "Некорректные данные запроса"
-        401 -> "Нужно войти в аккаунт (токен недействителен)"
-        403 -> "Недостаточно прав"
-        404 -> "Ничего не найдено"
-        409 -> "Операция уже выполняется"
-        500 -> "Внутренняя ошибка сервера"
-        502 -> "Источники данных недоступны"
-        else -> "Ошибка сервера (${e.code()})"
+    is HttpException -> {
+        val bodyMessage = runCatching {
+            val raw = e.response()?.errorBody()?.string().orEmpty().trim()
+            if (raw.isEmpty()) null else {
+                val json = com.google.gson.JsonParser.parseString(raw).asJsonObject
+                sequenceOf("error_description", "error", "message", "detail")
+                    .mapNotNull { key -> json.get(key)?.takeIf { it.isJsonPrimitive }?.asString }
+                    .firstOrNull { it.isNotBlank() }
+            }
+        }.getOrNull()
+        bodyMessage ?: when (e.code()) {
+            400 -> "Некорректные данные запроса"
+            401 -> "Нужно войти в аккаунт (токен недействителен)"
+            403 -> "Недостаточно прав"
+            404 -> "Ничего не найдено"
+            409 -> "Операция уже выполняется"
+            500 -> "Внутренняя ошибка сервера"
+            502 -> "Источники данных недоступны"
+            else -> "Ошибка сервера (${e.code()})"
+        }
     }
     else -> e.message ?: "Неизвестная ошибка"
 }

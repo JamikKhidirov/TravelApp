@@ -2,6 +2,10 @@ package com.example.gotravel.data
 
 import com.example.network.gotravel.auth.GotravelTokenStore
 import com.example.network.gotravel.dto.AddToCartRequest
+import com.example.network.gotravel.dto.AdminAssignPartnerRequest
+import com.example.network.gotravel.dto.AdminBlockUserRequest
+import com.example.network.gotravel.dto.AdminPushRequest
+import com.example.network.gotravel.dto.AdminSecurityStatsResponse
 import com.example.network.gotravel.dto.AuthEventDto
 import com.example.network.gotravel.dto.AuthResultDto
 import com.example.network.gotravel.dto.BlockDeviceRequest
@@ -12,23 +16,41 @@ import com.example.network.gotravel.dto.CityPackagesDto
 import com.example.network.gotravel.dto.CreatePaymentRequest
 import com.example.network.gotravel.dto.CreateReviewRequest
 import com.example.network.gotravel.dto.DestinationDto
+import com.example.network.gotravel.dto.DeviceDto
 import com.example.network.gotravel.dto.DeviceTokenDto
 import com.example.network.gotravel.dto.DevicesDto
+import com.example.network.gotravel.dto.EventDto
 import com.example.network.gotravel.dto.LoginMfaRequest
 import com.example.network.gotravel.dto.LoginRequest
+import com.example.network.gotravel.dto.MeDto
 import com.example.network.gotravel.dto.MfaCodeRequest
 import com.example.network.gotravel.dto.MfaSetupDto
 import com.example.network.gotravel.dto.MfaStatusDto
+import com.example.network.gotravel.dto.OAuthAuthorizeRequest
+import com.example.network.gotravel.dto.OAuthAuthorizeResponseDto
+import com.example.network.gotravel.dto.OAuthJson
+import com.example.network.gotravel.dto.OAuthRevokeRequest
+import com.example.network.gotravel.dto.OAuthTokenRequest
+import com.example.network.gotravel.dto.OAuthUserInfo
 import com.example.network.gotravel.dto.OrderDto
 import com.example.network.gotravel.dto.OrderStatusRequest
+import com.example.network.gotravel.dto.PasskeyDto
+import com.example.network.gotravel.dto.PasskeyLoginBeginDto
+import com.example.network.gotravel.dto.PasskeyLoginBeginRequest
+import com.example.network.gotravel.dto.PasskeyLoginFinishRequest
+import com.example.network.gotravel.dto.PasskeyRegisterFinishRequest
+import com.example.network.gotravel.dto.PasskeyRegistrationBeginDto
 import com.example.network.gotravel.dto.PaymentDto
+import com.example.network.gotravel.dto.RefreshRequest
 import com.example.network.gotravel.dto.RegisterDeviceTokenRequest
 import com.example.network.gotravel.dto.RegisterRequest
 import com.example.network.gotravel.dto.ReviewDto
 import com.example.network.gotravel.dto.SecuritySummaryDto
+import com.example.network.gotravel.dto.SessionDto
 import com.example.network.gotravel.dto.SessionIpsDto
 import com.example.network.gotravel.dto.SessionsDto
 import com.example.network.gotravel.dto.SourceDto
+import com.example.network.gotravel.dto.SyncJobDto
 import com.example.network.gotravel.dto.TicketDto
 import com.example.network.gotravel.dto.TokenPairDto
 import com.example.network.gotravel.dto.TourDto
@@ -38,18 +60,27 @@ import com.example.network.gotravel.dto.UpdateProfileRequest
 import com.example.network.gotravel.dto.UserDto
 import com.example.network.gotravel.dto.VoucherDto
 import com.example.network.gotravel.realtime.GotravelRealtimeClient
-import com.example.network.gotravel.result.GotravelPage
+import com.example.network.gotravel.result.GotravelPage as ResultPage
 import com.example.network.gotravel.result.GotravelResult
 import com.example.network.gotravel.result.gotravelAction
 import com.example.network.gotravel.result.gotravelCall
 import com.example.network.gotravel.result.gotravelList
+import com.example.network.gotravel.result.gotravelListData
+import com.example.network.gotravel.result.gotravelRawCall
+import com.example.network.gotravel.result.gotravelUnit
+import com.example.network.gotravel.service.GotravelAdminApi
 import com.example.network.gotravel.service.GotravelAuthApi
 import com.example.network.gotravel.service.GotravelBookingApi
+import com.example.network.gotravel.service.GotravelEventsApi
+import com.example.network.gotravel.service.GotravelOAuthApi
+import com.example.network.gotravel.service.GotravelPasskeysApi
 import com.example.network.gotravel.service.GotravelReviewsApi
 import com.example.network.gotravel.service.GotravelSecurityApi
+import com.example.network.gotravel.service.GotravelSyncApi
 import com.example.network.gotravel.service.GotravelSystemApi
 import com.example.network.gotravel.service.GotravelTicketsApi
 import com.example.network.gotravel.service.GotravelTravelApi
+import com.google.gson.JsonObject
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -64,6 +95,11 @@ import javax.inject.Singleton
  *  - [GotravelSecurityApi]  — сессии, устройства, история входов, push-токены
  *  - [GotravelReviewsApi]   — отзывы
  *  - [GotravelSystemApi]    — health, источники каталога
+ *  - [GotravelEventsApi]    — лента событий каталога
+ *  - [GotravelPasskeysApi]  — ключи доступа (WebAuthn)
+ *  - [GotravelOAuthApi]     — OAuth2 / OIDC
+ *  - [GotravelAdminApi]     — админский контур
+ *  - [GotravelSyncApi]      — верхнеуровневая синхронизация каталога
  *
  * ViewModel не знает про Retrofit/HTTP: он получает [GotravelResult].
  */
@@ -76,6 +112,11 @@ class GotravelRepository @Inject constructor(
     private val securityApi: GotravelSecurityApi,
     private val reviewsApi: GotravelReviewsApi,
     private val systemApi: GotravelSystemApi,
+    private val adminApi: GotravelAdminApi,
+    private val eventsApi: GotravelEventsApi,
+    private val passkeysApi: GotravelPasskeysApi,
+    private val oauthApi: GotravelOAuthApi,
+    private val syncApi: GotravelSyncApi,
     private val tokenStore: GotravelTokenStore,
     val realtime: GotravelRealtimeClient
 ) {
@@ -150,6 +191,9 @@ class GotravelRepository @Inject constructor(
     suspend fun logoutOthers(): GotravelResult<Unit> =
         gotravelAction { authApi.logoutOthers() }
 
+    /** Кто я: роль, session_id, профиль. */
+    suspend fun me(): GotravelResult<MeDto> = gotravelCall { authApi.me() }
+
     suspend fun getProfile(): GotravelResult<UserDto> = gotravelCall { authApi.getProfile() }
 
     suspend fun updateProfile(
@@ -177,6 +221,13 @@ class GotravelRepository @Inject constructor(
             )
         }
 
+    /** Ротация refresh_token (старый становится невалидным). */
+    suspend fun refreshTokens(refreshToken: String): GotravelResult<TokenPairDto> {
+        val result = gotravelCall { authApi.refresh(RefreshRequest(refreshToken)) }
+        if (result is GotravelResult.Success) tokenStore.saveTokens(result.data)
+        return result
+    }
+
     // --- MFA (TOTP) ---
 
     suspend fun mfaStatus(): GotravelResult<MfaStatusDto> =
@@ -198,14 +249,18 @@ class GotravelRepository @Inject constructor(
     suspend fun getDestinations(
         page: Int,
         query: String? = null,
-        country: String? = null
-    ): GotravelResult<GotravelPage<DestinationDto>> =
-        if (query.isNullOrBlank() && country.isNullOrBlank()) {
-            gotravelList { travelApi.getDestinations(page = page, pageSize = PAGE_SIZE) }
-        } else if (query.isNullOrBlank()) {
+        country: String? = null,
+        city: String? = null,
+        minRating: Double? = null,
+        maxPrice: Double? = null
+    ): GotravelResult<ResultPage<DestinationDto>> {
+        val hasSearch = !query.isNullOrBlank() || !city.isNullOrBlank() ||
+            minRating != null || maxPrice != null
+        return if (!hasSearch) {
             gotravelList {
                 travelApi.getDestinations(
                     country = country?.takeIf { it.isNotBlank() },
+                    city = city?.takeIf { it.isNotBlank() },
                     page = page,
                     pageSize = PAGE_SIZE
                 )
@@ -215,18 +270,22 @@ class GotravelRepository @Inject constructor(
                 travelApi.searchDestinations(
                     query = query?.takeIf { it.isNotBlank() },
                     country = country?.takeIf { it.isNotBlank() },
+                    city = city?.takeIf { it.isNotBlank() },
+                    minRating = minRating,
+                    maxPrice = maxPrice,
                     page = page,
                     pageSize = PAGE_SIZE
                 )
             }
         }
+    }
 
     suspend fun getCountries(): GotravelResult<List<String>> =
-        gotravelCall { travelApi.getCountries() }
+        gotravelListData { travelApi.getCountries() }
 
     /** Топ направлений по рейтингу — для витрин на главной и в деталях. */
     suspend fun getTopDestinations(limit: Int = 10): GotravelResult<List<DestinationDto>> =
-        gotravelCall { travelApi.getTopDestinations(limit = limit) }
+        gotravelListData { travelApi.getTopDestinations(limit = limit) }
 
     /** Карточка одного направления: описание, рейтинг, цена «от». */
     suspend fun getDestination(id: String): GotravelResult<DestinationDto> =
@@ -236,9 +295,15 @@ class GotravelRepository @Inject constructor(
         page: Int,
         destinationId: String? = null,
         query: String? = null,
-        available: Boolean? = null
-    ): GotravelResult<GotravelPage<TourDto>> =
-        if (query.isNullOrBlank()) {
+        available: Boolean? = null,
+        minPrice: Double? = null,
+        maxPrice: Double? = null,
+        minDuration: Int? = null,
+        maxDuration: Int? = null
+    ): GotravelResult<ResultPage<TourDto>> {
+        val hasSearch = !query.isNullOrBlank() || minPrice != null || maxPrice != null ||
+            minDuration != null || maxDuration != null
+        return if (!hasSearch) {
             gotravelList {
                 travelApi.getTours(
                     destinationId = destinationId?.takeIf { it.isNotBlank() },
@@ -250,18 +315,23 @@ class GotravelRepository @Inject constructor(
         } else {
             gotravelList {
                 travelApi.searchTours(
-                    query = query.trim(),
+                    query = query?.trim()?.takeIf { it.isNotBlank() },
                     destinationId = destinationId?.takeIf { it.isNotBlank() },
                     available = available,
+                    minPrice = minPrice,
+                    maxPrice = maxPrice,
+                    minDuration = minDuration,
+                    maxDuration = maxDuration,
                     page = page,
                     pageSize = PAGE_SIZE
                 )
             }
         }
+    }
 
     /** Подборка рекомендуемых туров (ручка /tours/featured). */
     suspend fun getFeaturedTours(limit: Int = 10): GotravelResult<List<TourDto>> =
-        gotravelCall { travelApi.getFeaturedTours(limit = limit) }
+        gotravelListData { travelApi.getFeaturedTours(limit = limit) }
 
     suspend fun getTour(id: String): GotravelResult<TourDto> =
         gotravelCall { travelApi.getTour(id) }
@@ -271,7 +341,7 @@ class GotravelRepository @Inject constructor(
         destinationId: String? = null,
         page: Int = 1,
         pageSize: Int = PAGE_SIZE
-    ): GotravelResult<GotravelPage<VoucherDto>> =
+    ): GotravelResult<ResultPage<VoucherDto>> =
         gotravelList {
             travelApi.getVouchers(
                 destinationId = destinationId?.takeIf { it.isNotBlank() },
@@ -288,7 +358,7 @@ class GotravelRepository @Inject constructor(
         gotravelCall { travelApi.getCityPackages(city) }
 
     suspend fun getTourReviews(tourId: String): GotravelResult<List<ReviewDto>> =
-        gotravelCall { reviewsApi.getTourReviews(tourId) }
+        gotravelListData { reviewsApi.getTourReviews(tourId) }
 
     suspend fun addReview(tourId: String, rating: Int, comment: String?): GotravelResult<ReviewDto> =
         gotravelCall {
@@ -301,6 +371,9 @@ class GotravelRepository @Inject constructor(
             )
         }
 
+    suspend fun deleteReview(reviewId: String): GotravelResult<Unit> =
+        gotravelAction { reviewsApi.deleteReview(reviewId) }
+
     // -----------------------------------------------------------------------
     // БИЛЕТЫ
     // -----------------------------------------------------------------------
@@ -310,14 +383,16 @@ class GotravelRepository @Inject constructor(
         type: String? = null,
         query: String? = null,
         origin: String? = null,
-        destination: String? = null
-    ): GotravelResult<GotravelPage<TicketDto>> =
+        destination: String? = null,
+        from: String? = null
+    ): GotravelResult<ResultPage<TicketDto>> =
         if (query.isNullOrBlank()) {
             gotravelList {
                 ticketsApi.getTickets(
                     type = type?.takeIf { it.isNotBlank() },
                     origin = origin?.trim()?.takeIf { it.isNotBlank() },
                     destination = destination?.trim()?.takeIf { it.isNotBlank() },
+                    from = from?.trim()?.takeIf { it.isNotBlank() },
                     page = page,
                     pageSize = PAGE_SIZE
                 )
@@ -358,10 +433,13 @@ class GotravelRepository @Inject constructor(
     suspend fun removeCartItem(itemId: String): GotravelResult<Unit> =
         gotravelAction { bookingApi.removeCartItem(itemId) }
 
+    suspend fun clearCart(): GotravelResult<Unit> =
+        gotravelAction { bookingApi.clearCart() }
+
     suspend fun checkout(request: CheckoutRequest): GotravelResult<OrderDto> =
         gotravelCall { bookingApi.checkout(request) }
 
-    suspend fun getOrders(page: Int): GotravelResult<GotravelPage<OrderDto>> =
+    suspend fun getOrders(page: Int): GotravelResult<ResultPage<OrderDto>> =
         gotravelList { bookingApi.getOrders(page = page, pageSize = PAGE_SIZE) }
 
     suspend fun getOrder(orderId: String): GotravelResult<OrderDto> =
@@ -395,7 +473,7 @@ class GotravelRepository @Inject constructor(
         gotravelCall { bookingApi.getPayment(paymentId) }
 
     suspend fun getPaymentsByOrder(orderId: String): GotravelResult<List<PaymentDto>> =
-        gotravelCall { bookingApi.getPaymentsByOrder(orderId) }
+        gotravelListData { bookingApi.getPaymentsByOrder(orderId) }
 
     suspend fun confirmPayment(paymentId: String): GotravelResult<Unit> =
         gotravelAction { bookingApi.confirmPayment(paymentId) }
@@ -412,6 +490,9 @@ class GotravelRepository @Inject constructor(
 
     suspend fun getDevices(): GotravelResult<DevicesDto> =
         gotravelCall { securityApi.getDevices() }
+
+    suspend fun getDevice(deviceId: String): GotravelResult<DeviceDto> =
+        gotravelCall { securityApi.getDevice(deviceId) }
 
     suspend fun getSessionIps(sessionId: String): GotravelResult<SessionIpsDto> =
         gotravelCall { securityApi.getSessionIps(sessionId) }
@@ -435,7 +516,7 @@ class GotravelRepository @Inject constructor(
     suspend fun getLoginHistory(
         limit: Int = 50,
         offset: Int = 0
-    ): GotravelResult<GotravelPage<AuthEventDto>> =
+    ): GotravelResult<ResultPage<AuthEventDto>> =
         gotravelList { securityApi.getLoginHistory(limit = limit, offset = offset) }
 
     // --- push-токены ---
@@ -455,21 +536,202 @@ class GotravelRepository @Inject constructor(
     }
 
     suspend fun getPushDevices(): GotravelResult<List<DeviceTokenDto>> =
-        gotravelCall { securityApi.getPushDevices() }
+        gotravelListData { securityApi.getPushDevices() }
 
     suspend fun unregisterPushDevice(token: String): GotravelResult<Unit> =
         gotravelAction { securityApi.unregisterPushDevice(token) }
+
+    // -----------------------------------------------------------------------
+    // СОБЫТИЯ КАТАЛОГА
+    // -----------------------------------------------------------------------
+
+    suspend fun getEvents(
+        aggregate: String? = null,
+        aggregateId: String? = null,
+        limit: Int = 50
+    ): GotravelResult<List<EventDto>> = gotravelListData {
+        eventsApi.getEvents(
+            aggregate = aggregate?.takeIf { it.isNotBlank() },
+            aggregateId = aggregateId?.takeIf { it.isNotBlank() },
+            limit = limit
+        )
+    }
+
+    // -----------------------------------------------------------------------
+    // PASSKEYS (WebAuthn)
+    // -----------------------------------------------------------------------
+
+    /** Список ключей. Пустой ответ (data = null) — это пустой список, не ошибка. */
+    suspend fun getPasskeys(): GotravelResult<List<PasskeyDto>> =
+        gotravelListData { passkeysApi.listPasskeys() }
+
+    suspend fun deletePasskey(id: String): GotravelResult<Unit> =
+        gotravelAction { passkeysApi.deletePasskey(id) }
+
+    suspend fun passkeyRegisterBegin(): GotravelResult<PasskeyRegistrationBeginDto> =
+        gotravelCall { passkeysApi.registerBegin() }
+
+    suspend fun passkeyRegisterFinish(
+        request: PasskeyRegisterFinishRequest
+    ): GotravelResult<JsonObject> = gotravelCall { passkeysApi.registerFinish(request) }
+
+    suspend fun passkeyLoginBegin(email: String): GotravelResult<PasskeyLoginBeginDto> =
+        gotravelCall { passkeysApi.loginBegin(PasskeyLoginBeginRequest(email.trim())) }
+
+    suspend fun passkeyLoginFinish(
+        request: PasskeyLoginFinishRequest
+    ): GotravelResult<AuthResultDto> {
+        val result = gotravelCall { passkeysApi.loginFinish(request) }
+        return saveSession(result)
+    }
+
+    // -----------------------------------------------------------------------
+    // OAUTH2 / OIDC
+    // -----------------------------------------------------------------------
+
+    suspend fun oauthAuthorize(
+        request: OAuthAuthorizeRequest
+    ): GotravelResult<OAuthAuthorizeResponseDto> =
+        gotravelCall { oauthApi.authorize(request) }
+
+    /** POST /oauth/token — отвечает сырым TokenPair без конверта Response. */
+    suspend fun oauthToken(request: OAuthTokenRequest): GotravelResult<TokenPairDto> =
+        gotravelRawCall { oauthApi.token(request) }
+
+    /** GET или POST /oauth/userinfo — сырой JSON с claims. */
+    suspend fun oauthUserinfo(post: Boolean = false): GotravelResult<OAuthUserInfo> =
+        gotravelRawCall { if (post) oauthApi.userinfoPost() else oauthApi.userinfo() }
+
+    suspend fun oauthRevoke(request: OAuthRevokeRequest): GotravelResult<JsonObject> =
+        gotravelCall { oauthApi.revoke(request) }
+
+    suspend fun oauthJwks(): GotravelResult<OAuthJson> =
+        gotravelRawCall { oauthApi.jwks() }
+
+    suspend fun oauthDiscovery(): GotravelResult<OAuthJson> =
+        gotravelRawCall { oauthApi.discovery() }
+
+    // -----------------------------------------------------------------------
+    // АДМИНСКИЙ КОНТУР
+    // -----------------------------------------------------------------------
+
+    suspend fun adminStats(): GotravelResult<JsonObject> =
+        gotravelCall { adminApi.getStats() }
+
+    suspend fun adminTriggerSync(): GotravelResult<Unit> =
+        gotravelAction { adminApi.triggerSync() }
+
+    suspend fun adminSyncJobs(): GotravelResult<List<SyncJobDto>> =
+        gotravelListData { adminApi.getSyncJobs() }
+
+    /** Верхнеуровневый POST /api/v1/sync — возвращает отчёт по источникам. */
+    suspend fun syncTrigger(): GotravelResult<JsonObject> =
+        gotravelCall { syncApi.triggerSync() }
+
+    /** Верхнеуровневый GET /api/v1/sync/jobs. */
+    suspend fun syncJobs(): GotravelResult<List<SyncJobDto>> =
+        gotravelListData { syncApi.getSyncJobs() }
+
+    suspend fun adminUsers(page: Int = 1, pageSize: Int = PAGE_SIZE): GotravelResult<ResultPage<UserDto>> =
+        gotravelList { adminApi.getUsers(page = page, pageSize = pageSize) }
+
+    suspend fun adminBlockUser(userId: String, reason: String? = null): GotravelResult<Unit> =
+        gotravelAction {
+            adminApi.blockUser(userId, AdminBlockUserRequest(reason?.takeIf { it.isNotBlank() }))
+        }
+
+    suspend fun adminUnblockUser(userId: String): GotravelResult<Unit> =
+        gotravelAction { adminApi.unblockUser(userId) }
+
+    suspend fun adminLogoutAllUserSessions(userId: String): GotravelResult<Unit> =
+        gotravelAction { adminApi.logoutAllUserSessions(userId) }
+
+    suspend fun adminUserSessions(userId: String): GotravelResult<List<SessionDto>> =
+        gotravelListData { adminApi.getUserSessions(userId) }
+
+    suspend fun adminUserDevices(userId: String): GotravelResult<List<DeviceDto>> =
+        gotravelListData { adminApi.getUserDevices(userId) }
+
+    suspend fun adminUserEvents(userId: String, limit: Int = 50, offset: Int = 0): GotravelResult<List<AuthEventDto>> =
+        gotravelListData { adminApi.getUserEvents(userId, limit = limit, offset = offset) }
+
+    suspend fun adminOrders(page: Int = 1, pageSize: Int = PAGE_SIZE): GotravelResult<ResultPage<OrderDto>> =
+        gotravelList { adminApi.getOrders(page = page, pageSize = pageSize) }
+
+    suspend fun adminUpdateOrderStatus(orderId: String, status: String): GotravelResult<Unit> =
+        gotravelAction { adminApi.updateOrderStatus(orderId, OrderStatusRequest(status)) }
+
+    suspend fun adminAssignPartner(orderId: String, partnerId: String): GotravelResult<Unit> =
+        gotravelAction {
+            adminApi.assignPartner(orderId, AdminAssignPartnerRequest(partnerId = partnerId.trim()))
+        }
+
+    suspend fun adminSecurityEvents(
+        userId: String? = null,
+        email: String? = null,
+        event: String? = null,
+        ip: String? = null,
+        success: Boolean? = null,
+        from: String? = null,
+        to: String? = null,
+        limit: Int = 50,
+        offset: Int = 0
+    ): GotravelResult<List<AuthEventDto>> = gotravelListData {
+        adminApi.getSecurityEvents(
+            userId = userId?.takeIf { it.isNotBlank() },
+            email = email?.takeIf { it.isNotBlank() },
+            event = event?.takeIf { it.isNotBlank() },
+            ip = ip?.takeIf { it.isNotBlank() },
+            success = success,
+            from = from?.takeIf { it.isNotBlank() },
+            to = to?.takeIf { it.isNotBlank() },
+            limit = limit,
+            offset = offset
+        )
+    }
+
+    suspend fun adminSecurityStats(hours: Int = 24): GotravelResult<AdminSecurityStatsResponse> =
+        gotravelCall { adminApi.getSecurityStats(hours = hours) }
+
+    suspend fun adminSessions(limit: Int = 100, offset: Int = 0): GotravelResult<List<SessionDto>> =
+        gotravelListData { adminApi.getAllSessions(limit = limit, offset = offset) }
+
+    suspend fun adminCreateDestination(destination: DestinationDto): GotravelResult<DestinationDto> =
+        gotravelCall { adminApi.createDestination(destination) }
+
+    suspend fun adminCreateTour(tour: TourDto): GotravelResult<TourDto> =
+        gotravelCall { adminApi.createTour(tour) }
+
+    suspend fun adminCreateVoucher(voucher: VoucherDto): GotravelResult<VoucherDto> =
+        gotravelCall { adminApi.createVoucher(voucher) }
+
+    suspend fun adminCreateTicket(ticket: TicketDto): GotravelResult<TicketDto> =
+        gotravelCall { adminApi.createTicket(ticket) }
+
+    suspend fun adminPushProvider(): GotravelResult<JsonObject> =
+        gotravelCall { adminApi.getPushProvider() }
+
+    suspend fun adminSendPush(request: AdminPushRequest): GotravelResult<Int> =
+        gotravelCall { adminApi.sendPush(request) }
 
     // -----------------------------------------------------------------------
     // СИСТЕМА
     // -----------------------------------------------------------------------
 
     suspend fun getSources(): GotravelResult<List<SourceDto>> =
-        gotravelCall { systemApi.getSources() }
+        gotravelListData { systemApi.getSources() }
+
+    /** Полная диагностика: статус, БД, окружение, uptime, версия. */
+    suspend fun getHealth(): GotravelResult<com.example.network.gotravel.dto.HealthDto> =
+        gotravelCall { systemApi.health() }
+
+    /** Версия API (/api/v1/health). */
+    suspend fun getHealthVersioned(): GotravelResult<com.example.network.gotravel.dto.HealthDto> =
+        gotravelCall { systemApi.healthVersioned() }
 
     /** Проверка доступности сервера для экрана-меню. */
     suspend fun checkHealth(): GotravelResult<String> =
-        gotravelCall { systemApi.health() }.let { result ->
+        getHealth().let { result ->
             when (result) {
                 is GotravelResult.Success -> GotravelResult.Success(
                     result.data.status ?: "ok"

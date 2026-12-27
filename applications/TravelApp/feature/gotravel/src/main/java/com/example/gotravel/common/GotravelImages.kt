@@ -6,6 +6,7 @@ import coil.ImageLoader
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.example.gotravel.R
+import com.example.network.gotravel.dto.TicketDto
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -69,6 +70,44 @@ object GotravelImages {
             if (place.isNotEmpty()) return coverForPlace(place)
         }
         return model
+    }
+
+    /**
+     * Гарантированная локальная обложка для карточки: используется, когда
+     * у записи нет ссылки на фото или внешний URL не загрузился. Подбирается
+     * детерминированно по названию/seed, поэтому обложка стабильна между
+     * запусками и никогда не оставляет пустую иконку вместо фотографии.
+     */
+    @DrawableRes
+    fun fallbackCover(model: Any? = null, seed: String? = null): Int {
+        val rawModel = (model as? String)?.trim().orEmpty()
+        val placeKey = when {
+            rawModel.contains("/seed/", ignoreCase = true) -> placeKeyFromPicsum(rawModel)
+            !seed.isNullOrBlank() -> seed.replace("tour-", "").replace("tour_", "").trim()
+            rawModel.isNotBlank() -> rawModel
+            else -> "gotravel"
+        }.ifBlank { "gotravel" }
+        return coverForPlace(placeKey)
+    }
+
+    /**
+     * Фото-обложка для билета: у билетов нет поля image_url, поэтому
+     * подбираем фирменное фото по стране/городу прибытия (или отправления).
+     * Результат — drawable-ресурс, который Coil грузит с crossfade.
+     */
+    @DrawableRes
+    fun ticketCover(ticket: TicketDto): Int {
+        val country = ticket.destinationCountry?.trim().orEmpty()
+        val city = ticket.destinationCity?.trim().orEmpty()
+        val placeKey = when {
+            city.isNotBlank() || country.isNotBlank() -> "$country:$city"
+            else -> {
+                val oCountry = ticket.originCountry?.trim().orEmpty()
+                val oCity = ticket.originCity?.trim().orEmpty()
+                "$oCountry:$oCity"
+            }
+        }.ifBlank { "gotravel" }
+        return coverForPlace(placeKey)
     }
 
     /** "tour-ZW:Harare" / "ZW:Harare" -> "ZW:Harare" (без служебных префиксов). */
