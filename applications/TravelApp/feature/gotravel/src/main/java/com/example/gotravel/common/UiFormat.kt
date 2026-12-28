@@ -12,16 +12,27 @@ import kotlin.math.floor
  * строку вручную — этого достаточно для отображения.
  */
 
-/** 1955.0 + "USD" -> "1 955 USD", 977.5 -> "977.50 USD" */
-fun Double?.asMoney(currency: String? = null): String {
+/** Курс пересчёта цен каталога (API хранит суммы в долларах) в рубли. */
+const val USD_TO_RUB = 92.5
+
+/** Переводит сумму в рублях (введённую пользователем) обратно в доллары для API. */
+fun rubToUsd(rub: Double): Double = rub / USD_TO_RUB
+
+/** 1955.0 USD -> "180 838 ₽"; суммы в RUB не пересчитываются. */
+fun Double?.asRub(currency: String? = null): String {
     if (this == null) return "-"
-    val isWhole = abs(this - floor(this)) < 0.005
-    val pattern = if (isWhole) "%,.0f" else "%,.2f"
-    val whole = String.format(Locale.US, pattern, this).replace(',', ' ')
-    return if (currency.isNullOrBlank()) whole else "$whole $currency"
+    val rub = if (currency.equals("RUB", ignoreCase = true)) this else this * USD_TO_RUB
+    val rounded = kotlin.math.round(rub).toLong()
+    val grouped = String.format(Locale.US, "%,d", rounded).replace(',', '\u00A0')
+    return "$grouped\u00A0₽"
 }
 
-fun Int?.asMoney(currency: String? = null): String = this?.toDouble().asMoney(currency)
+fun Int?.asRub(currency: String? = null): String = this?.toDouble().asRub(currency)
+
+/** Совместимость со старым именем: все цены в интерфейсе показываются в рублях. */
+fun Double?.asMoney(currency: String? = null): String = asRub(currency)
+
+fun Int?.asMoney(currency: String? = null): String = asRub(currency)
 
 /** "2027-08-14T12:31:18.212328Z" -> "14.08.2027 12:31" */
 fun String?.asDateTime(): String {

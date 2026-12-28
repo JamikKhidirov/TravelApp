@@ -43,6 +43,21 @@
             </intent-filter>
         </activity>
 
+        <!-- GoTravel: доступен из лончера и из главного экрана TravelApp. -->
+        <activity
+            android:name="com.example.gotravel.GotravelActivity"
+            android:exported="true"
+            android:label="@string/gotravel_app_name"
+            android:icon="@mipmap/ic_gotravel_launcher"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Gotravel.Splash">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"

@@ -69,10 +69,12 @@ import com.example.gotravel.common.DetailInfoRow
 import com.example.gotravel.common.DetailSectionTitle
 import com.example.gotravel.common.ErrorState
 import com.example.gotravel.common.GotravelAccents
+import com.example.gotravel.common.GotravelDeepLink
 import com.example.gotravel.common.GotravelHeroHeight
 import com.example.gotravel.common.GotravelPrimaryButton
+import com.example.gotravel.common.GotravelText
 import com.example.gotravel.common.asDate
-import com.example.gotravel.common.asMoney
+import com.example.gotravel.common.asRub
 import com.example.gotravel.common.asTime
 import com.example.gotravel.common.pluralRu
 import com.example.gotravel.common.rememberPressScale
@@ -177,8 +179,8 @@ private fun TicketDetailContent(
 ) {
     val accent = ticketAccent(ticket.type)
     val classRu = ticket.travelClass.travelClassRu()
-    val origin = ticket.originCity?.takeIf { it.isNotBlank() } ?: "Откуда"
-    val destination = ticket.destinationCity?.takeIf { it.isNotBlank() } ?: "Куда"
+    val origin = GotravelText.cityRu(ticket.originCity?.takeIf { it.isNotBlank() }) ?: "Откуда"
+    val destination = GotravelText.cityRu(ticket.destinationCity?.takeIf { it.isNotBlank() }) ?: "Куда"
 
     Column(
         modifier = Modifier
@@ -500,7 +502,7 @@ private fun BoardingPassCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = ticket.originCity?.takeIf { it.isNotBlank() } ?: "Откуда",
+                        text = GotravelText.cityRu(ticket.originCity?.takeIf { it.isNotBlank() }) ?: "Откуда",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -509,7 +511,7 @@ private fun BoardingPassCard(
                     )
                     ticket.originCountry?.takeIf { it.isNotBlank() }?.let { country ->
                         Text(
-                            text = country,
+                            text = GotravelText.countryRu(country) ?: country,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -558,7 +560,7 @@ private fun BoardingPassCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = ticket.destinationCity?.takeIf { it.isNotBlank() } ?: "Куда",
+                        text = GotravelText.cityRu(ticket.destinationCity?.takeIf { it.isNotBlank() }) ?: "Куда",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -567,7 +569,7 @@ private fun BoardingPassCard(
                     )
                     ticket.destinationCountry?.takeIf { it.isNotBlank() }?.let { country ->
                         Text(
-                            text = country,
+                            text = GotravelText.countryRu(country) ?: country,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -623,7 +625,7 @@ private fun BoardingPassCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = ticket.price.asMoney(ticket.currency),
+                        text = ticket.price.asRub(ticket.currency),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold,
@@ -691,7 +693,7 @@ private fun RelatedTicketCard(
                     )
                 }
                 Text(
-                    text = ticket.price.asMoney(ticket.currency),
+                    text = ticket.price.asRub(ticket.currency),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold,
@@ -704,8 +706,8 @@ private fun RelatedTicketCard(
             ) {
                 Text(
                     text = listOfNotNull(
-                        ticket.originCity?.takeIf { it.isNotBlank() },
-                        ticket.destinationCity?.takeIf { it.isNotBlank() }
+                        GotravelText.cityRu(ticket.originCity?.takeIf { it.isNotBlank() }),
+                        GotravelText.cityRu(ticket.destinationCity?.takeIf { it.isNotBlank() })
                     ).joinToString(" → ").ifBlank { "Маршрут" },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -754,7 +756,7 @@ private fun TicketBottomBar(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = ticket.price.asMoney(ticket.currency),
+                    text = ticket.price.asRub(ticket.currency),
                     fontSize = 21.sp,
                     lineHeight = 26.sp,
                     fontWeight = FontWeight.Bold,
@@ -824,16 +826,21 @@ private fun TicketDetailSkeleton() {
 
 private fun shareTicket(context: Context, ticket: TicketDto) {
     val route = listOfNotNull(
-        ticket.originCity?.takeIf { it.isNotBlank() },
-        ticket.destinationCity?.takeIf { it.isNotBlank() }
+        GotravelText.cityRu(ticket.originCity?.takeIf { it.isNotBlank() }),
+        GotravelText.cityRu(ticket.destinationCity?.takeIf { it.isNotBlank() })
     ).joinToString(" → ").ifBlank { "Билет GoTravel" }
     val lines = buildList {
         add(route)
+        listOfNotNull(
+            GotravelText.countryRu(ticket.originCountry?.takeIf { it.isNotBlank() }),
+            GotravelText.countryRu(ticket.destinationCountry?.takeIf { it.isNotBlank() })
+        ).distinct().takeIf { it.isNotEmpty() }?.let { add(it.joinToString(" → ")) }
         add("${ticket.type.ticketTypeRu()}${ticket.number?.let { ", рейс $it" }.orEmpty()}")
         ticket.departureAt?.takeIf { it.length >= 16 }?.let {
             add("Отправление: ${it.asDate()} ${it.asTime()}")
         }
-        add("Цена: ${ticket.price.asMoney(ticket.currency)}")
+        add("Цена: ${ticket.price.asRub(ticket.currency)}")
+        ticket.id?.takeIf { it.isNotBlank() }?.let { add(GotravelDeepLink.ticketUrl(it)) }
         add("Найдено в приложении GoTravel")
     }
     val intent = Intent(Intent.ACTION_SEND).apply {

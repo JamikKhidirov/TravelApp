@@ -50,9 +50,10 @@ import coil.request.ImageRequest
 import com.example.gotravel.common.GotravelAccents
 import com.example.gotravel.common.GotravelImages
 import com.example.gotravel.common.GotravelTag
+import com.example.gotravel.common.GotravelText
 import com.example.gotravel.common.ShimmerBlock
 import com.example.gotravel.common.rememberPressScale
-import com.example.gotravel.common.asMoney
+import com.example.gotravel.common.asRub
 import com.example.gotravel.common.asShortDate
 import com.example.gotravel.common.asTime
 import com.example.gotravel.common.daysRu
@@ -166,7 +167,7 @@ fun DestinationPosterCard(
         Box(modifier = Modifier.fillMaxSize()) {
             FeedImage(
                 model = destination.imageUrl,
-                contentDescription = destination.name,
+                contentDescription = GotravelText.cityRu(destination.name),
                 modifier = Modifier.fillMaxSize()
             )
 
@@ -221,7 +222,7 @@ fun DestinationPosterCard(
                     .padding(14.dp)
             ) {
                 Text(
-                    text = destination.name ?: "Направление",
+                    text = GotravelText.cityRu(destination.name) ?: "Направление",
                     color = Color.White,
                     fontSize = 17.sp,
                     lineHeight = 21.sp,
@@ -230,9 +231,7 @@ fun DestinationPosterCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = listOfNotNull(destination.country, destination.city)
-                        .distinct()
-                        .joinToString(" · "),
+                    text = GotravelText.placeLine(destination.country, destination.city),
                     color = Color.White.copy(alpha = 0.82f),
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
@@ -254,7 +253,7 @@ fun DestinationPosterCard(
                             modifier = Modifier.padding(end = 4.dp, bottom = 1.dp)
                         )
                         Text(
-                            text = destination.priceFrom.asMoney(destination.currency),
+                            text = destination.priceFrom.asRub(destination.currency),
                             color = Color.White,
                             fontSize = 14.sp,
                             lineHeight = 18.sp,
@@ -299,7 +298,7 @@ fun TourPosterCard(
             ) {
                 FeedImage(
                     model = tour.imageUrl,
-                    contentDescription = tour.title,
+                    contentDescription = GotravelText.tourTitle(tour.title),
                     modifier = Modifier.fillMaxSize(),
                     fallbackIcon = Icons.Outlined.Luggage,
                     fallbackTint = GotravelAccents.Violet,
@@ -354,7 +353,7 @@ fun TourPosterCard(
 
             Column(modifier = Modifier.padding(14.dp)) {
                 Text(
-                    text = tour.title ?: "Тур",
+                    text = GotravelText.tourTitle(tour.title) ?: "Тур",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
@@ -363,7 +362,7 @@ fun TourPosterCard(
 
                 tour.description?.takeIf { it.isNotBlank() }?.let { description ->
                     Text(
-                        text = description,
+                        text = GotravelText.localizeCatalogText(description) ?: description,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
@@ -395,7 +394,7 @@ fun TourPosterCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = tour.price.asMoney(tour.currency),
+                            text = tour.price.asRub(tour.currency),
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(top = 2.dp)
@@ -452,7 +451,7 @@ fun TicketPreviewCard(
                 ) {
                     FeedImage(
                         model = GotravelImages.ticketCover(ticket),
-                        contentDescription = ticket.destinationCity ?: ticket.type.ticketTypeRu(),
+                        contentDescription = GotravelText.cityRu(ticket.destinationCity) ?: ticket.type.ticketTypeRu(),
                         modifier = Modifier.fillMaxSize()
                     )
                     Box(
@@ -493,7 +492,7 @@ fun TicketPreviewCard(
                     )
                 }
                 Text(
-                    text = ticket.price.asMoney(ticket.currency),
+                    text = ticket.price.asRub(ticket.currency),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(start = 8.dp)
@@ -508,7 +507,7 @@ fun TicketPreviewCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = ticket.originCity ?: "—",
+                        text = GotravelText.cityRu(ticket.originCity) ?: "—",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -531,7 +530,7 @@ fun TicketPreviewCard(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = ticket.destinationCity ?: "—",
+                        text = GotravelText.cityRu(ticket.destinationCity) ?: "—",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -606,7 +605,7 @@ fun FeaturedTourCard(
             ) {
                 FeedImage(
                     model = tour.imageUrl,
-                    contentDescription = tour.title,
+                    contentDescription = GotravelText.tourTitle(tour.title),
                     modifier = Modifier.fillMaxSize(),
                     fallbackIcon = Icons.Outlined.Luggage,
                     fallbackTint = GotravelAccents.Violet,
@@ -653,7 +652,7 @@ fun FeaturedTourCard(
 
             Column(modifier = Modifier.padding(12.dp)) {
                 Text(
-                    text = tour.title ?: "Тур",
+                    text = GotravelText.tourTitle(tour.title) ?: "Тур",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
@@ -675,7 +674,7 @@ fun FeaturedTourCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = tour.price.asMoney(tour.currency),
+                        text = tour.price.asRub(tour.currency),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
@@ -734,7 +733,7 @@ fun VoucherPreviewCard(
             ) {
                 FeedImage(
                     model = voucher.imageUrl,
-                    contentDescription = voucher.title,
+                    contentDescription = GotravelText.voucherTitleRu(voucher.title),
                     modifier = Modifier.fillMaxSize(),
                     fallbackIcon = Icons.Outlined.LocalOffer,
                     fallbackTint = GotravelAccents.Amber,
@@ -780,7 +779,7 @@ fun VoucherPreviewCard(
                         color = Color.White.copy(alpha = 0.94f)
                     ) {
                         Text(
-                            text = price.asMoney(voucher.currency),
+                            text = price.asRub(voucher.currency),
                             color = MaterialTheme.colorScheme.primary,
                             fontSize = 13.sp,
                             lineHeight = 16.sp,
@@ -793,7 +792,7 @@ fun VoucherPreviewCard(
 
             Column(modifier = Modifier.padding(12.dp)) {
                 Text(
-                    text = voucher.title ?: "Готовое предложение",
+                    text = GotravelText.voucherTitleRu(voucher.title) ?: "Готовое предложение",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
@@ -821,7 +820,7 @@ fun VoucherPreviewCard(
                 }
                 voucher.description?.takeIf { it.isNotBlank() }?.let { description ->
                     Text(
-                        text = description,
+                        text = GotravelText.localizeCatalogText(description) ?: description,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,

@@ -67,11 +67,31 @@ import com.example.gotravel.vouchers.VoucherDetailScreen
  */
 @Composable
 fun GotravelNavGraph(
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    deepLink: GotravelRoute? = null,
+    onDeepLinkConsumed: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val destination = backStackEntry?.destination
+
+    // Переход по внешней ссылке (share / App Links / gotravel://):
+    // открываем нужный экран поверх главной, чтобы «Назад» вёл на главную.
+    LaunchedEffect(deepLink) {
+        val route = deepLink ?: return@LaunchedEffect
+        if (route is GotravelRoute.Home) {
+            navController.navigate(GotravelRoute.Home) {
+                popUpTo(navController.graph.findStartDestination().id) { inclusive = true }
+                launchSingleTop = true
+            }
+        } else {
+            navController.navigate(route) {
+                popUpTo(navController.graph.findStartDestination().id) { inclusive = false }
+                launchSingleTop = true
+            }
+        }
+        onDeepLinkConsumed()
+    }
 
     // Общий контроллер нижнего бара: экраны прячут его при скролле вниз.
     val chrome = remember { GotravelChromeController() }

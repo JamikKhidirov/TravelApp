@@ -92,13 +92,15 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.gotravel.common.ErrorState
 import com.example.gotravel.common.GotravelAccents
+import com.example.gotravel.common.GotravelDeepLink
 import com.example.gotravel.common.GotravelPrimaryButton
 import com.example.gotravel.common.GotravelTag
+import com.example.gotravel.common.GotravelText
 import com.example.gotravel.common.GotravelTextField
 import com.example.gotravel.common.GotravelTonalButton
 import com.example.gotravel.common.IconTile
 import com.example.gotravel.common.asDate
-import com.example.gotravel.common.asMoney
+import com.example.gotravel.common.asRub
 import com.example.gotravel.common.asShortDate
 import com.example.gotravel.common.daysRu
 import com.example.gotravel.common.nightsRu
@@ -380,7 +382,7 @@ private fun TourDetailContent(
         ) {
             FeedImage(
                 model = tour.imageUrl,
-                contentDescription = tour.title,
+                contentDescription = GotravelText.tourTitle(tour.title),
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
@@ -448,7 +450,7 @@ private fun TourDetailContent(
                 }
 
                 Text(
-                    text = tour.title ?: "Тур",
+                    text = GotravelText.tourTitle(tour.title) ?: "Тур",
                     color = Color.White,
                     fontSize = 28.sp,
                     lineHeight = 33.sp,
@@ -460,8 +462,10 @@ private fun TourDetailContent(
                 )
 
                 val location = listOfNotNull(
-                    destination?.name?.takeIf { it.isNotBlank() } ?: destination?.city,
-                    destination?.country?.takeIf { it.isNotBlank() }
+                    GotravelText.cityRu(
+                        destination?.name?.takeIf { it.isNotBlank() } ?: destination?.city
+                    ),
+                    GotravelText.countryRu(destination?.country?.takeIf { it.isNotBlank() })
                 ).distinct().joinToString(", ")
 
                 if (location.isNotBlank()) {
@@ -506,7 +510,8 @@ private fun TourDetailContent(
                 QuickFactsCard(tour = tour)
 
                 // --- О туре
-                val tourDescription = tour.description?.takeIf { it.isNotBlank() }
+                val tourDescription = GotravelText.localizeCatalogText(tour.description)
+                    ?.takeIf { it.isNotBlank() }
                 if (tourDescription != null) {
                     DetailSectionHeader(title = "О туре")
                     Text(
@@ -860,7 +865,7 @@ private fun DestinationCard(
             ) {
                 FeedImage(
                     model = destination.imageUrl,
-                    contentDescription = destination.name,
+                    contentDescription = GotravelText.cityRu(destination.name),
                     modifier = Modifier
                         .size(92.dp)
                         .clip(RoundedCornerShape(16.dp)),
@@ -872,19 +877,17 @@ private fun DestinationCard(
                         .padding(start = 14.dp)
                 ) {
                     Text(
-                        text = destination.name?.takeIf { it.isNotBlank() }
-                            ?: destination.city
-                            ?: "Направление",
+                        text = GotravelText.cityRu(
+                            destination.name?.takeIf { it.isNotBlank() } ?: destination.city
+                        ) ?: "Направление",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = listOfNotNull(
-                            destination.city?.takeIf { it.isNotBlank() },
-                            destination.country?.takeIf { it.isNotBlank() }
-                        ).distinct().joinToString(" · ").ifBlank { "Город и страна" },
+                        text = GotravelText.placeLine(destination.country, destination.city)
+                            .ifBlank { "Город и страна" },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -911,7 +914,7 @@ private fun DestinationCard(
                         }
                         destination.priceFrom?.let { price ->
                             Text(
-                                text = "от ${price.asMoney(destination.currency)}",
+                                text = "от ${price.asRub(destination.currency)}",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
@@ -930,7 +933,8 @@ private fun DestinationCard(
                 )
             }
 
-            val destinationDescription = destination.description?.takeIf { it.isNotBlank() }
+            val destinationDescription = GotravelText.localizeCatalogText(destination.description)
+                ?.takeIf { it.isNotBlank() }
             if (destinationDescription != null) {
                 HorizontalDivider(
                     color = MaterialTheme.colorScheme.outlineVariant,
@@ -1063,7 +1067,7 @@ private fun VoucherCard(
             ) {
                 FeedImage(
                     model = voucher.imageUrl,
-                    contentDescription = voucher.title,
+                    contentDescription = GotravelText.voucherTitleRu(voucher.title),
                     modifier = Modifier.fillMaxSize(),
                     fallbackIcon = Icons.Outlined.LocalOffer,
                     fallbackTint = GotravelAccents.Amber,
@@ -1109,7 +1113,7 @@ private fun VoucherCard(
                         color = Color.White.copy(alpha = 0.94f)
                     ) {
                         Text(
-                            text = price.asMoney(voucher.currency),
+                            text = price.asRub(voucher.currency),
                             color = MaterialTheme.colorScheme.primary,
                             fontSize = 13.sp,
                             lineHeight = 16.sp,
@@ -1122,7 +1126,7 @@ private fun VoucherCard(
 
             Column(modifier = Modifier.padding(12.dp)) {
                 Text(
-                    text = voucher.title ?: "Готовое предложение",
+                    text = GotravelText.voucherTitleRu(voucher.title) ?: "Готовое предложение",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
@@ -1130,7 +1134,7 @@ private fun VoucherCard(
                 )
                 voucher.description?.takeIf { it.isNotBlank() }?.let { description ->
                     Text(
-                        text = description,
+                        text = GotravelText.localizeCatalogText(description) ?: description,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
@@ -1202,7 +1206,7 @@ private fun SimilarTourCard(
             ) {
                 FeedImage(
                     model = tour.imageUrl,
-                    contentDescription = tour.title,
+                    contentDescription = GotravelText.tourTitle(tour.title),
                     modifier = Modifier.fillMaxSize(),
                     fallbackIcon = Icons.Outlined.Luggage,
                     fallbackTint = GotravelAccents.Violet,
@@ -1242,7 +1246,7 @@ private fun SimilarTourCard(
 
             Column(modifier = Modifier.padding(12.dp)) {
                 Text(
-                    text = tour.title ?: "Тур",
+                    text = GotravelText.tourTitle(tour.title) ?: "Тур",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
@@ -1264,7 +1268,7 @@ private fun SimilarTourCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = tour.price.asMoney(tour.currency),
+                        text = tour.price.asRub(tour.currency),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
@@ -1810,7 +1814,7 @@ private fun BookingBar(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = tour.price.asMoney(tour.currency),
+                        text = tour.price.asRub(tour.currency),
                         style = MaterialTheme.typography.titleLarge,
                         color = if (available) {
                             MaterialTheme.colorScheme.primary
@@ -1930,17 +1934,20 @@ private fun BookingBar(
 /* ----------------------------------------------------------------------- SHARE */
 
 private fun shareTour(context: Context, tour: TourDto, destinationName: String?) {
-    val title = tour.title ?: "Тур"
+    val title = GotravelText.tourTitle(tour.title) ?: "Тур"
     val text = buildList {
         add(title)
-        destinationName?.takeIf { it.isNotBlank() }?.let { add("Направление: $it") }
+        GotravelText.cityRu(destinationName?.takeIf { it.isNotBlank() })
+            ?.let { add("Направление: $it") }
         tour.durationDays?.takeIf { it > 0 }?.let { add(daysRu(it)) }
         tour.startDate?.let { start ->
             add("Даты: ${start.asDate()} — ${tour.endDate.asDate()}")
         }
-        add("Цена: ${tour.price.asMoney(tour.currency)}")
+        add("Цена: ${tour.price.asRub(tour.currency)}")
+        add(GotravelText.localizeCatalogText(tour.description).orEmpty())
+        tour.id?.takeIf { it.isNotBlank() }?.let { add(GotravelDeepLink.tourUrl(it)) }
         add("Смотрю в GoTravel")
-    }.joinToString("\n")
+    }.filter { it.isNotBlank() }.joinToString("\n")
 
     val sendIntent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"

@@ -44,6 +44,7 @@ import com.example.gotravel.common.GotravelHideBarsOnScroll
 import com.example.gotravel.common.GotravelOutlineButton
 import com.example.gotravel.common.GotravelPrimaryButton
 import com.example.gotravel.common.GotravelSearchField
+import com.example.gotravel.common.GotravelText
 import com.example.gotravel.common.GotravelTextField
 import com.example.gotravel.common.GotravelTopBar
 import com.example.gotravel.common.GotravelTonalButton
@@ -115,7 +116,7 @@ fun DestinationsScreen(
                         )
                         uiState.countries.forEach { country ->
                             GotravelFilterChip(
-                                text = country,
+                                text = GotravelText.countryRu(country) ?: country,
                                 selected = uiState.selectedCountry == country,
                                 onClick = {
                                     viewModel.selectCountry(
@@ -152,7 +153,7 @@ fun DestinationsScreen(
                             value = uiState.city,
                             onValueChange = viewModel::onCityChange,
                             label = "Город",
-                            placeholder = "Например, Paris",
+                            placeholder = "Например, Париж",
                             modifier = Modifier.fillMaxWidth()
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -166,8 +167,8 @@ fun DestinationsScreen(
                             GotravelTextField(
                                 value = uiState.maxPrice,
                                 onValueChange = viewModel::onMaxPriceChange,
-                                label = "Цена до",
-                                placeholder = "1000",
+                                label = "Цена до, ₽",
+                                placeholder = "100 000",
                                 modifier = Modifier.weight(1f)
                             )
                         }

@@ -46,11 +46,12 @@ import com.example.gotravel.common.GotravelImages
 import com.example.gotravel.common.GotravelOutlineButton
 import com.example.gotravel.common.GotravelPrimaryButton
 import com.example.gotravel.common.GotravelTag
+import com.example.gotravel.common.GotravelText
 import com.example.gotravel.common.revealOnAppear
 import com.example.gotravel.common.IconTile
 import com.example.gotravel.common.asDate
 import com.example.gotravel.common.asDateTime
-import com.example.gotravel.common.asMoney
+import com.example.gotravel.common.asRub
 import com.example.gotravel.common.asShortDate
 import com.example.gotravel.common.daysRu
 import com.example.gotravel.common.rememberPressScale
@@ -96,7 +97,7 @@ fun DestinationCard(
         ) {
             FeedImage(
                 model = destination.imageUrl,
-                contentDescription = destination.name,
+                contentDescription = GotravelText.cityRu(destination.name),
                 modifier = Modifier
                     .size(84.dp)
                     .clip(RoundedCornerShape(14.dp)),
@@ -108,16 +109,14 @@ fun DestinationCard(
                     .padding(start = 12.dp)
             ) {
                 Text(
-                    text = destination.name ?: "Без названия",
+                    text = GotravelText.cityRu(destination.name) ?: "Без названия",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = listOfNotNull(destination.country, destination.city)
-                        .distinct()
-                        .joinToString(" · ")
+                    text = GotravelText.placeLine(destination.country, destination.city)
                         .ifBlank { "Направление" },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -146,7 +145,7 @@ fun DestinationCard(
                     }
                     if (destination.priceFrom != null) {
                         Text(
-                            text = "от ${destination.priceFrom.asMoney(destination.currency)}",
+                            text = "от ${destination.priceFrom.asRub(destination.currency)}",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -193,7 +192,7 @@ fun TourCard(
         ) {
             FeedImage(
                 model = tour.imageUrl,
-                contentDescription = tour.title,
+                contentDescription = GotravelText.tourTitle(tour.title),
                 modifier = Modifier
                     .size(104.dp)
                     .clip(RoundedCornerShape(14.dp)),
@@ -207,7 +206,7 @@ fun TourCard(
                     .padding(start = 12.dp)
             ) {
                 Text(
-                    text = tour.title ?: "Тур",
+                    text = GotravelText.tourTitle(tour.title) ?: "Тур",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
@@ -231,7 +230,7 @@ fun TourCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = tour.price.asMoney(tour.currency),
+                        text = tour.price.asRub(tour.currency),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f)
@@ -295,7 +294,7 @@ fun TicketCard(
                 ) {
                     FeedImage(
                         model = GotravelImages.ticketCover(ticket),
-                        contentDescription = ticket.destinationCity ?: ticket.type.ticketTypeRu(),
+                        contentDescription = GotravelText.cityRu(ticket.destinationCity) ?: ticket.type.ticketTypeRu(),
                         modifier = Modifier.fillMaxSize()
                     )
                     Box(
@@ -339,7 +338,7 @@ fun TicketCard(
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = ticket.price.asMoney(ticket.currency),
+                        text = ticket.price.asRub(ticket.currency),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -362,7 +361,7 @@ fun TicketCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = ticket.originCity ?: "—",
+                        text = GotravelText.cityRu(ticket.originCity) ?: "—",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -391,7 +390,7 @@ fun TicketCard(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = ticket.destinationCity ?: "—",
+                        text = GotravelText.cityRu(ticket.destinationCity) ?: "—",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -420,7 +419,7 @@ fun TicketCard(
                     )
                     ticket.destinationCountry?.let { country ->
                         GotravelTag(
-                            text = country,
+                            text = GotravelText.countryRu(country) ?: country,
                             containerColor = MaterialTheme.colorScheme.surfaceVariant,
                             contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -469,7 +468,7 @@ fun OrderCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = order.totalPrice.asMoney(order.currency),
+                        text = order.totalPrice.asRub(order.currency),
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(top = 2.dp)

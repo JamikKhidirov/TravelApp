@@ -61,9 +61,11 @@ import com.example.gotravel.common.DetailHeroBadge
 import com.example.gotravel.common.DetailSectionTitle
 import com.example.gotravel.common.ErrorState
 import com.example.gotravel.common.GotravelAccents
+import com.example.gotravel.common.GotravelDeepLink
 import com.example.gotravel.common.GotravelHeroHeight
+import com.example.gotravel.common.GotravelText
 import com.example.gotravel.common.GotravelPrimaryButton
-import com.example.gotravel.common.asMoney
+import com.example.gotravel.common.asRub
 import com.example.gotravel.common.asShortDate
 import com.example.gotravel.common.shimmer
 import com.example.gotravel.components.FeedImage
@@ -173,10 +175,12 @@ private fun DestinationDetailContent(
     val scrollState = rememberScrollState()
     val parallax by remember { derivedStateOf { scrollState.value * 0.42f } }
     val city = destination.city?.takeIf { it.isNotBlank() }
-    val title = destination.name?.takeIf { it.isNotBlank() } ?: city ?: "Направление"
+    val title = GotravelText.cityRu(destination.name)?.takeIf { it.isNotBlank() }
+        ?: GotravelText.cityRu(city)
+        ?: "Направление"
     val location = listOfNotNull(
-        city,
-        destination.country?.takeIf { it.isNotBlank() }
+        GotravelText.cityRu(city)?.takeIf { it.isNotBlank() },
+        GotravelText.countryRu(destination.country)?.takeIf { it.isNotBlank() }
     ).distinct().joinToString(", ")
 
     Column(
@@ -241,7 +245,7 @@ private fun DestinationDetailContent(
                     destination.priceFrom?.takeIf { it > 0 }?.let { price ->
                         DetailHeroBadge(
                             icon = Icons.Outlined.LocalOffer,
-                            text = "от ${price.asMoney(destination.currency)}"
+                            text = "от ${price.asRub(destination.currency)}"
                         )
                     }
                 }
@@ -306,7 +310,7 @@ private fun DestinationDetailContent(
                     icon = Icons.Outlined.LocalOffer,
                     label = "Цена от",
                     value = destination.priceFrom?.takeIf { it > 0 }
-                        ?.let { it.asMoney(destination.currency) }
+                        ?.let { it.asRub(destination.currency) }
                         ?: "Не указана",
                     tint = GotravelAccents.Blue,
                     soft = GotravelAccents.BlueSoft,
@@ -322,7 +326,8 @@ private fun DestinationDetailContent(
                 )
             }
 
-            val description = destination.description?.takeIf { it.isNotBlank() }
+            val description = GotravelText.localizeCatalogText(destination.description)
+                ?.takeIf { it.isNotBlank() }
             if (description != null) {
                 DetailSectionTitle(title = "О направлении")
                 Text(
@@ -391,11 +396,11 @@ private fun DestinationDetailContent(
 
             // --- Пакеты города (агрегированная ручка /cities/{city}/packages)
             uiState.packages?.let { pkg ->
-                val pkgCity = pkg.city?.takeIf { it.isNotBlank() } ?: city
+                val pkgCity = GotravelText.cityRu(pkg.city?.takeIf { it.isNotBlank() } ?: city)
                 if (pkgCity != null) {
                     DetailSectionTitle(
                         title = "Пакеты города",
-                        subtitle = "Город: $pkgCity · /cities/{city}/packages"
+                        subtitle = "Город: $pkgCity · сводка предложений"
                     )
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -422,7 +427,7 @@ private fun DestinationDetailContent(
             if (uiState.tickets.isNotEmpty()) {
                 DetailSectionTitle(
                     title = "Билеты в город",
-                    subtitle = city?.let { "Рейсы до $it" } ?: "Рейсы до направления"
+                    subtitle = GotravelText.cityRu(city)?.let { "Рейсы до $it" } ?: "Рейсы до направления"
                 )
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
@@ -450,7 +455,8 @@ private fun DestinationDetailContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 DestinationChip(
-                    text = destination.country?.takeIf { it.isNotBlank() } ?: "Каталог GoTravel"
+                    text = GotravelText.countryRu(destination.country)?.takeIf { it.isNotBlank() }
+                        ?: "Каталог GoTravel"
                 )
                 destination.updatedAt?.takeIf { it.length >= 10 }?.let { updated ->
                     DestinationChip(text = "Обновлено ${updated.asShortDate()}")
@@ -545,7 +551,7 @@ private fun DestinationBottomBar(
                 )
                 Text(
                     text = destination.priceFrom?.takeIf { it > 0 }
-                        ?.let { it.asMoney(destination.currency) } ?: "По запросу",
+                        ?.let { it.asRub(destination.currency) } ?: "По запросу",
                     fontSize = 21.sp,
                     lineHeight = 26.sp,
                     fontWeight = FontWeight.Bold,
@@ -610,23 +616,25 @@ private fun DestinationDetailSkeleton() {
 }
 
 private fun shareDestination(context: Context, destination: DestinationDto) {
-    val title = destination.name?.takeIf { it.isNotBlank() }
-        ?: destination.city?.takeIf { it.isNotBlank() }
+    val title = GotravelText.cityRu(destination.name?.takeIf { it.isNotBlank() })
+        ?: GotravelText.cityRu(destination.city?.takeIf { it.isNotBlank() })
         ?: "Направление GoTravel"
     val lines = buildList {
         add(title)
         listOfNotNull(
-            destination.city?.takeIf { it.isNotBlank() },
-            destination.country?.takeIf { it.isNotBlank() }
+            GotravelText.cityRu(destination.city?.takeIf { it.isNotBlank() }),
+            GotravelText.countryRu(destination.country?.takeIf { it.isNotBlank() })
         ).distinct().takeIf { it.isNotEmpty() }?.let { add(it.joinToString(", ")) }
         destination.rating?.takeIf { it > 0 }?.let {
             add("Рейтинг: ${String.format(Locale.US, "%.1f", it)} из 5")
         }
         destination.priceFrom?.takeIf { it > 0 }?.let {
-            add("Цены от ${it.asMoney(destination.currency)}")
+            add("Цены от ${it.asRub(destination.currency)}")
         }
+        add(GotravelText.localizeCatalogText(destination.description).orEmpty())
+        destination.id?.takeIf { it.isNotBlank() }?.let { add(GotravelDeepLink.destinationUrl(it)) }
         add("Найдено в приложении GoTravel")
-    }
+    }.filter { it.isNotBlank() }
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
         putExtra(Intent.EXTRA_SUBJECT, title)

@@ -55,9 +55,10 @@ import com.example.gotravel.common.GotravelOutlineButton
 import com.example.gotravel.common.GotravelPrimaryButton
 import com.example.gotravel.common.GotravelTextField
 import com.example.gotravel.common.GotravelTopBar
+import com.example.gotravel.common.GotravelText
 import com.example.gotravel.common.LoginRequiredState
 import com.example.gotravel.common.asDate
-import com.example.gotravel.common.asMoney
+import com.example.gotravel.common.asRub
 import com.example.gotravel.common.daysRu
 import com.example.gotravel.components.FeedImage
 
@@ -299,7 +300,7 @@ private fun CartLineCard(
         ) {
             FeedImage(
                 model = line.tour?.imageUrl,
-                contentDescription = line.tour?.title,
+                contentDescription = GotravelText.tourTitle(line.tour?.title),
                 modifier = Modifier
                     .size(80.dp)
                     .clip(RoundedCornerShape(14.dp)),
@@ -315,7 +316,7 @@ private fun CartLineCard(
             ) {
                 Row(verticalAlignment = Alignment.Top) {
                     Text(
-                        text = line.tour?.title ?: "Тур без названия",
+                        text = GotravelText.tourTitle(line.tour?.title) ?: "Тур без названия",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 2,
@@ -354,7 +355,7 @@ private fun CartLineCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = line.total.asMoney(line.currency),
+                        text = line.total.asRub(line.currency),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f)
@@ -428,7 +429,7 @@ private fun OrderSummaryCard(
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = totalPrice.asMoney(currency),
+                    text = totalPrice.asRub(currency),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -445,7 +446,7 @@ private fun OrderSummaryCard(
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = totalPrice.asMoney(currency),
+                    text = totalPrice.asRub(currency),
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.primary
                 )

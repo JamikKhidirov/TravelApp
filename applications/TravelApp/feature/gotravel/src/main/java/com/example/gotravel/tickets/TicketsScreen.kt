@@ -54,6 +54,7 @@ import com.example.gotravel.common.ErrorState
 import com.example.gotravel.common.GotravelFilterChip
 import com.example.gotravel.common.GotravelHideBarsOnScroll
 import com.example.gotravel.common.GotravelPrimaryButton
+import com.example.gotravel.common.GotravelText
 import com.example.gotravel.common.GotravelTextField
 import com.example.gotravel.common.GotravelTopBar
 import com.example.gotravel.common.ShimmerCard
@@ -210,12 +211,14 @@ fun TicketsScreen(
                                 .padding(top = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val originRu = GotravelText.cityRu(uiState.origin.trim())
+                            val destinationRu = GotravelText.cityRu(uiState.destination.trim())
                             val routeHint = when {
                                 uiState.origin.isNotBlank() && uiState.destination.isNotBlank() ->
-                                    "${uiState.origin.trim()} → ${uiState.destination.trim()}"
+                                    "$originRu → $destinationRu"
 
-                                uiState.origin.isNotBlank() -> "Из ${uiState.origin.trim()}"
-                                uiState.destination.isNotBlank() -> "В ${uiState.destination.trim()}"
+                                uiState.origin.isNotBlank() -> "Из $originRu"
+                                uiState.destination.isNotBlank() -> "В $destinationRu"
                                 else -> "Укажите города — покажем подходящие рейсы"
                             }
                             Text(
@@ -275,8 +278,8 @@ fun TicketsScreen(
 
                 if (uiState.total != null) {
                     val routeLabel = listOfNotNull(
-                        uiState.appliedOrigin,
-                        uiState.appliedDestination
+                        GotravelText.cityRu(uiState.appliedOrigin),
+                        GotravelText.cityRu(uiState.appliedDestination)
                     ).joinToString(" → ")
                     Text(
                         text = buildString {

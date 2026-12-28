@@ -46,6 +46,7 @@ import com.example.gotravel.common.GotravelHideBarsOnScroll
 import com.example.gotravel.common.GotravelOutlineButton
 import com.example.gotravel.common.GotravelPrimaryButton
 import com.example.gotravel.common.GotravelSearchField
+import com.example.gotravel.common.GotravelText
 import com.example.gotravel.common.GotravelTextField
 import com.example.gotravel.common.GotravelTopBar
 import com.example.gotravel.common.SectionHeader
@@ -88,7 +89,7 @@ fun ToursScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             GotravelTopBar(
-                title = city?.takeIf { it.isNotBlank() }?.let { "Туры · $it" } ?: "Туры",
+                title = GotravelText.cityRu(city?.takeIf { it.isNotBlank() })?.let { "Туры · $it" } ?: "Туры",
                 subtitle = "Туры на любой вкус и бюджет",
                 collapsed = collapsed,
                 onBack = onBack
@@ -149,15 +150,15 @@ fun ToursScreen(
                             GotravelTextField(
                                 value = uiState.minPrice,
                                 onValueChange = viewModel::onMinPriceChange,
-                                label = "Цена от",
+                                label = "Цена от, ₽",
                                 placeholder = "0",
                                 modifier = Modifier.weight(1f)
                             )
                             GotravelTextField(
                                 value = uiState.maxPrice,
                                 onValueChange = viewModel::onMaxPriceChange,
-                                label = "Цена до",
-                                placeholder = "5000",
+                                label = "Цена до, ₽",
+                                placeholder = "50 000",
                                 modifier = Modifier.weight(1f)
                             )
                         }

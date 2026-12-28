@@ -1,24 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-
-    <application>
-        <!--
-            Мини-приложение GoTravel живёт в отдельной активити и доступно
-            как самостоятельное приложение в лончере (своя иконка и splash).
-            X в его тулбаре закрывает активити и возвращает в TravelApp.
-        -->
-        <activity
-            android:name=".GotravelActivity"
-            android:exported="true"
-            android:label="@string/gotravel_app_name"
-            android:icon="@mipmap/ic_gotravel_launcher"
-            android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.Gotravel.Splash">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
-    </application>
-
-</manifest>
+<!--
+    Feature-библиотека GoTravel не объявляет Activity сама:
+    GotravelActivity регистрируется в манифестах приложений,
+    которые её используют:
+      - applications/GoTravel  — самостоятельное приложение GoTravel;
+      - applications/TravelApp — GoTravel как часть TravelApp.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" />

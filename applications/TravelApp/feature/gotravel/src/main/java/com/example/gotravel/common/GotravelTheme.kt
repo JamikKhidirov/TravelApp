@@ -20,24 +20,52 @@ import androidx.compose.ui.unit.sp
  * мягкие пастельные плитки категорий, карточки с тонкой обводкой.
  */
 
-/** Фиксированные акценты, которые одинаково читаются в обеих темах. */
+/**
+ * Акценты GoTravel. Значения зависят от темы: в светлой — насыщенные
+ * оттенки на пастельных подложках, в тёмной — более светлые тона на
+ * глубоких тонированных подложках, чтобы иконки, бейджи и плитки
+ * оставались читаемыми.
+ */
 object GotravelAccents {
-    val Blue = Color(0xFF005BFF)
-    val BlueSoft = Color(0xFFE5EEFF)
-    val Pink = Color(0xFFF1117E)
-    val PinkSoft = Color(0xFFFFE4F0)
-    val Violet = Color(0xFF6B4EFF)
-    val VioletSoft = Color(0xFFECE8FF)
-    val Green = Color(0xFF12B76A)
-    val GreenSoft = Color(0xFFE3F8EE)
-    val Amber = Color(0xFFF79009)
-    val AmberSoft = Color(0xFFFFF2DC)
-    val Teal = Color(0xFF0BA5A8)
-    val TealSoft = Color(0xFFDDF6F5)
-    val Star = Color(0xFFFFB800)
-    val SuccessSoft = Color(0xFFE3F8EE)
-    val WarningSoft = Color(0xFFFFF2DC)
-    val DangerSoft = Color(0xFFFEECEB)
+    val Blue: Color
+        @Composable get() = if (isSystemInDarkTheme()) Color(0xFF8AB4FF) else Color(0xFF005BFF)
+    val BlueSoft: Color
+        @Composable get() = if (isSystemInDarkTheme()) Color(0xFF14294D) else Color(0xFFE5EEFF)
+
+    val Pink: Color
+        @Composable get() = if (isSystemInDarkTheme()) Color(0xFFFF8CC4) else Color(0xFFF1117E)
+    val PinkSoft: Color
+        @Composable get() = if (isSystemInDarkTheme()) Color(0xFF3A1A30) else Color(0xFFFFE4F0)
+
+    val Violet: Color
+        @Composable get() = if (isSystemInDarkTheme()) Color(0xFFBCADFF) else Color(0xFF6B4EFF)
+    val VioletSoft: Color
+        @Composable get() = if (isSystemInDarkTheme()) Color(0xFF272152) else Color(0xFFECE8FF)
+
+    val Green: Color
+        @Composable get() = if (isSystemInDarkTheme()) Color(0xFF4ADE9C) else Color(0xFF12B76A)
+    val GreenSoft: Color
+        @Composable get() = if (isSystemInDarkTheme()) Color(0xFF123328) else Color(0xFFE3F8EE)
+
+    val Amber: Color
+        @Composable get() = if (isSystemInDarkTheme()) Color(0xFFFFBE5C) else Color(0xFFF79009)
+    val AmberSoft: Color
+        @Composable get() = if (isSystemInDarkTheme()) Color(0xFF3A2B14) else Color(0xFFFFF2DC)
+
+    val Teal: Color
+        @Composable get() = if (isSystemInDarkTheme()) Color(0xFF4FD8DC) else Color(0xFF0BA5A8)
+    val TealSoft: Color
+        @Composable get() = if (isSystemInDarkTheme()) Color(0xFF0F3136) else Color(0xFFDDF6F5)
+
+    val Star: Color
+        @Composable get() = if (isSystemInDarkTheme()) Color(0xFFFFC83D) else Color(0xFFFFB800)
+
+    val SuccessSoft: Color
+        @Composable get() = if (isSystemInDarkTheme()) Color(0xFF123328) else Color(0xFFE3F8EE)
+    val WarningSoft: Color
+        @Composable get() = if (isSystemInDarkTheme()) Color(0xFF3A2B14) else Color(0xFFFFF2DC)
+    val DangerSoft: Color
+        @Composable get() = if (isSystemInDarkTheme()) Color(0xFF3A1B1A) else Color(0xFFFEECEB)
 }
 
 private val GotravelLight = lightColorScheme(

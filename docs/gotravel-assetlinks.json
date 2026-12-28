@@ -1,0 +1,23 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.example.gotravel",
+      "sha256_cert_fingerprints": [
+        "BA:9F:5F:40:B3:CE:E4:6E:5F:B8:C9:83:A2:ED:EA:47:CC:57:85:42:B4:B7:ED:93:A4:44:15:00:8F:87:DD:FB"
+      ]
+    }
+  },
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.example.travelapp",
+      "sha256_cert_fingerprints": [
+        "BA:9F:5F:40:B3:CE:E4:6E:5F:B8:C9:83:A2:ED:EA:47:CC:57:85:42:B4:B7:ED:93:A4:44:15:00:8F:87:DD:FB"
+      ]
+    }
+  }
+]
+

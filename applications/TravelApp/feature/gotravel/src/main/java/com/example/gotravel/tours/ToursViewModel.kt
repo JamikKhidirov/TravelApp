@@ -3,6 +3,7 @@ package com.example.gotravel.tours
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.gotravel.common.PagingState
+import com.example.gotravel.common.rubToUsd
 import com.example.gotravel.data.GotravelRepository
 import com.example.network.gotravel.dto.TourDto
 import com.example.network.gotravel.result.GotravelResult
@@ -114,8 +115,9 @@ class ToursViewModel @Inject constructor(
         val state = _uiState.value
         _uiState.update {
             it.copy(
-                appliedMinPrice = state.minPrice.replace(',', '.').toDoubleOrNull(),
-                appliedMaxPrice = state.maxPrice.replace(',', '.').toDoubleOrNull(),
+                // Пользователь вводит цену в рублях; в API передаём доллары.
+                appliedMinPrice = state.minPrice.replace(',', '.').toDoubleOrNull()?.let(::rubToUsd),
+                appliedMaxPrice = state.maxPrice.replace(',', '.').toDoubleOrNull()?.let(::rubToUsd),
                 appliedMinDuration = state.minDuration.toIntOrNull(),
                 appliedMaxDuration = state.maxDuration.toIntOrNull()
             )

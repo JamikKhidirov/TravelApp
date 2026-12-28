@@ -69,10 +69,12 @@ import com.example.gotravel.common.DetailHeroBadge
 import com.example.gotravel.common.DetailSectionTitle
 import com.example.gotravel.common.ErrorState
 import com.example.gotravel.common.GotravelAccents
+import com.example.gotravel.common.GotravelDeepLink
 import com.example.gotravel.common.GotravelHeroHeight
 import com.example.gotravel.common.GotravelPrimaryButton
 import com.example.gotravel.common.GotravelTag
-import com.example.gotravel.common.asMoney
+import com.example.gotravel.common.GotravelText
+import com.example.gotravel.common.asRub
 import com.example.gotravel.common.nightsRu
 import com.example.gotravel.common.shimmer
 import com.example.gotravel.components.DestinationCard
@@ -201,7 +203,7 @@ private fun VoucherDetailContent(
         ) {
             FeedImage(
                 model = voucher.imageUrl,
-                contentDescription = voucher.title,
+                contentDescription = GotravelText.voucherTitleRu(voucher.title),
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
@@ -249,7 +251,7 @@ private fun VoucherDetailContent(
                 }
 
                 Text(
-                    text = voucher.title ?: "Готовое предложение",
+                    text = GotravelText.voucherTitleRu(voucher.title) ?: "Готовое предложение",
                     color = Color.White,
                     fontSize = 28.sp,
                     lineHeight = 33.sp,
@@ -262,8 +264,8 @@ private fun VoucherDetailContent(
 
                 val location = destination?.let { dest ->
                     listOfNotNull(
-                        dest.name?.takeIf { it.isNotBlank() } ?: dest.city,
-                        dest.country?.takeIf { it.isNotBlank() }
+                        GotravelText.cityRu(dest.name?.takeIf { it.isNotBlank() } ?: dest.city),
+                        GotravelText.countryRu(dest.country?.takeIf { it.isNotBlank() })
                     ).distinct().joinToString(", ")
                 }.orEmpty()
                 if (location.isNotBlank()) {
@@ -309,7 +311,7 @@ private fun VoucherDetailContent(
                 DetailFactTile(
                     icon = Icons.Outlined.LocalOffer,
                     label = "Стоимость",
-                    value = voucher.price.asMoney(voucher.currency),
+                    value = voucher.price.asRub(voucher.currency),
                     tint = MaterialTheme.colorScheme.primary,
                     soft = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier.weight(1f)
@@ -386,7 +388,8 @@ private fun VoucherDetailContent(
             }
 
             // --- Об предложении
-            val description = voucher.description?.takeIf { it.isNotBlank() }
+            val description = GotravelText.localizeCatalogText(voucher.description)
+                ?.takeIf { it.isNotBlank() }
             if (description != null) {
                 DetailSectionTitle(title = "Об предложении")
                 Text(
@@ -566,7 +569,7 @@ private fun VoucherBottomBar(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    text = voucher.price.asMoney(voucher.currency),
+                    text = voucher.price.asRub(voucher.currency),
                     fontSize = 21.sp,
                     lineHeight = 26.sp,
                     fontWeight = FontWeight.Bold,
@@ -632,16 +635,20 @@ private fun VoucherDetailSkeleton() {
 }
 
 private fun shareVoucher(context: Context, voucher: VoucherDto, destinationName: String?) {
+    val title = GotravelText.voucherTitleRu(voucher.title) ?: "Готовое предложение GoTravel"
     val lines = buildList {
-        add(voucher.title ?: "Готовое предложение GoTravel")
-        destinationName?.takeIf { it.isNotBlank() }?.let { add("Направление: $it") }
+        add(title)
+        GotravelText.cityRu(destinationName?.takeIf { it.isNotBlank() })
+            ?.let { add("Направление: $it") }
         voucher.durationNights?.takeIf { it > 0 }?.let { add("Длительность: ${nightsRu(it)}") }
-        add("Цена: ${voucher.price.asMoney(voucher.currency)}")
+        add("Цена: ${voucher.price.asRub(voucher.currency)}")
+        GotravelText.localizeCatalogText(voucher.description)?.takeIf { it.isNotBlank() }?.let { add(it) }
+        voucher.id?.takeIf { it.isNotBlank() }?.let { add(GotravelDeepLink.voucherUrl(it)) }
         add("Найдено в приложении GoTravel")
     }
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_SUBJECT, voucher.title ?: "Готовое предложение")
+        putExtra(Intent.EXTRA_SUBJECT, title)
         putExtra(Intent.EXTRA_TEXT, lines.joinToString("\n"))
     }
     context.startActivity(Intent.createChooser(intent, "Поделиться предложением"))

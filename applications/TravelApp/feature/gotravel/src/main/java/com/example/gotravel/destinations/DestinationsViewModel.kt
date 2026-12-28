@@ -3,6 +3,7 @@ package com.example.gotravel.destinations
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.gotravel.common.PagingState
+import com.example.gotravel.common.rubToUsd
 import com.example.gotravel.data.GotravelRepository
 import com.example.network.gotravel.dto.DestinationDto
 import com.example.network.gotravel.result.GotravelResult
@@ -95,7 +96,8 @@ class DestinationsViewModel @Inject constructor(
             it.copy(
                 appliedCity = state.city.trim().takeIf { v -> v.isNotBlank() },
                 appliedMinRating = state.minRating.replace(',', '.').toDoubleOrNull()?.coerceIn(0.0, 5.0),
-                appliedMaxPrice = state.maxPrice.replace(',', '.').toDoubleOrNull()
+                // Пользователь вводит цену в рублях; API ждёт доллары.
+                appliedMaxPrice = state.maxPrice.replace(',', '.').toDoubleOrNull()?.let(::rubToUsd)
             )
         }
         loadPage(page = 1, reset = true)

@@ -22,6 +22,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "TravelApp"
 include(":applications:TravelApp")
+include(":applications:GoTravel")
 include(":core")
 include(":fastlane")
 include(":applications:TravelApp:core:network")

@@ -66,61 +66,71 @@ jobs:
             echo "COMMIT_HASH=$COMMIT_HASH"
           } >> "$GITHUB_ENV"
 
-      - name: Build TravelApp Release APK (includes GoTravel mini-app)
+      - name: Build Release APKs (standalone GoTravel + TravelApp)
         shell: bash
         run: |
           set -o pipefail
-          ./gradlew :applications:TravelApp:assembleRelease \
+          ./gradlew \
+            :applications:GoTravel:assembleRelease \
+            :applications:TravelApp:assembleRelease \
             -PversionCode="${VERSION_CODE}" \
             -PversionName="${VERSION_NAME}" \
             -Pgotravel.baseUrl="${BASE_URL}" \
             --stacktrace 2>&1 | tee build_output.log
 
-      - name: Prepare APK and check 50 MB limit
+      - name: Prepare APKs and check 50 MB limit
         id: prepare_apk
         shell: bash
         run: |
-          APK_DIR="applications/TravelApp/build/outputs/apk/release"
-          APK_FILE=$(find "$APK_DIR" -maxdepth 1 -name "*.apk" | sort | head -n 1)
-          if [ -z "$APK_FILE" ]; then
-            echo "::error::Release APK not found in $APK_DIR"
-            exit 1
-          fi
+          prepare_apk() {
+            local name="$1"
+            local dir="$2"
+            local file
+            file=$(find "$dir" -maxdepth 1 -name "*.apk" | sort | head -n 1)
+            if [ -z "$file" ]; then
+              echo "::error::Release APK for ${name} not found in ${dir}"
+              exit 1
+            fi
+            local target="apks_to_send/${name}_v${VERSION_NAME}.apk"
+            cp "$file" "$target"
+            local bytes mb
+            bytes=$(stat -c%s "$target")
+            mb=$(awk -v b="$bytes" 'BEGIN { printf "%.2f", b / 1048576 }')
+            echo "${name}_path=${target}" >> "$GITHUB_OUTPUT"
+            echo "${name}_bytes=${bytes}" >> "$GITHUB_OUTPUT"
+            echo "${name}_mb=${mb}" >> "$GITHUB_OUTPUT"
+            ls -lh "$target"
+            echo "${name} APK size: ${mb} MB (${bytes} bytes), limit: ${MAX_APK_BYTES} bytes"
+            if [ "$bytes" -ge "$MAX_APK_BYTES" ]; then
+              echo "::error::${name} APK is ${mb} MB, which exceeds the 50 MB Telegram limit."
+              exit 1
+            fi
+          }
 
           mkdir -p apks_to_send
-          TARGET_APK="apks_to_send/GoTravel_TravelApp_v${VERSION_NAME}.apk"
-          cp "$APK_FILE" "$TARGET_APK"
+          prepare_apk "GoTravel_Standalone" "applications/GoTravel/build/outputs/apk/release"
+          prepare_apk "GoTravel_TravelApp" "applications/TravelApp/build/outputs/apk/release"
 
-          APK_SIZE_BYTES=$(stat -c%s "$TARGET_APK")
-          APK_SIZE_MB=$(awk -v b="$APK_SIZE_BYTES" 'BEGIN { printf "%.2f", b / 1048576 }')
-
-          echo "apk_path=$TARGET_APK" >> "$GITHUB_OUTPUT"
-          echo "apk_size_bytes=$APK_SIZE_BYTES" >> "$GITHUB_OUTPUT"
-          echo "apk_size_mb=$APK_SIZE_MB" >> "$GITHUB_OUTPUT"
-          ls -lh "$TARGET_APK"
-          echo "APK size: ${APK_SIZE_MB} MB (${APK_SIZE_BYTES} bytes), limit: ${MAX_APK_BYTES} bytes"
-
-          if [ "$APK_SIZE_BYTES" -ge "$MAX_APK_BYTES" ]; then
-            echo "::error::APK is ${APK_SIZE_MB} MB, which exceeds the 50 MB Telegram limit."
-            exit 1
-          fi
-
-      - name: Upload APK artifact
-        if: always() && steps.prepare_apk.outputs.apk_path != ''
+      - name: Upload APK artifacts
+        if: always() && steps.prepare_apk.outputs.GoTravel_Standalone_path != ''
         uses: actions/upload-artifact@v4
         with:
-          name: GoTravel-TravelApp-release-${{ env.VERSION_NAME }}
-          path: ${{ steps.prepare_apk.outputs.apk_path }}
+          name: GoTravel-release-${{ env.VERSION_NAME }}
+          path: |
+            ${{ steps.prepare_apk.outputs.GoTravel_Standalone_path }}
+            ${{ steps.prepare_apk.outputs.GoTravel_TravelApp_path }}
           retention-days: 14
 
-      - name: Send APK to Telegram
+      - name: Send APKs to Telegram
         if: env.SEND_TO_TELEGRAM != 'false'
         shell: bash
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          APK_PATH: ${{ steps.prepare_apk.outputs.apk_path }}
-          APK_SIZE: ${{ steps.prepare_apk.outputs.apk_size_mb }}
+          STANDALONE_PATH: ${{ steps.prepare_apk.outputs.GoTravel_Standalone_path }}
+          STANDALONE_SIZE: ${{ steps.prepare_apk.outputs.GoTravel_Standalone_mb }}
+          TRAVELAPP_PATH: ${{ steps.prepare_apk.outputs.GoTravel_TravelApp_path }}
+          TRAVELAPP_SIZE: ${{ steps.prepare_apk.outputs.GoTravel_TravelApp_mb }}
           RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         run: |
           if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
@@ -128,19 +138,26 @@ jobs:
             exit 1
           fi
 
-          CAPTION="GoTravel (TravelApp) Release APK
+          send_apk() {
+            local apk_path="$1"
+            local apk_size="$2"
+            local title="$3"
+            local caption="${title} Release APK
           Version: ${VERSION_NAME} (#${VERSION_CODE})
           Branch: gotravel
-          Size: ${APK_SIZE} MB (limit 50 MB)
+          Size: ${apk_size} MB (limit 50 MB)
           Author: ${COMMIT_AUTHOR}
           Commit: ${COMMIT_HASH} - ${COMMIT_TITLE}
           API: ${BASE_URL}
           Run: ${RUN_URL}"
+            curl --fail-with-body -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
+              -F "chat_id=${TELEGRAM_CHAT_ID}" \
+              -F "document=@${apk_path}" \
+              -F "caption=${caption}"
+          }
 
-          curl --fail-with-body -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
-            -F "chat_id=${TELEGRAM_CHAT_ID}" \
-            -F "document=@${APK_PATH}" \
-            -F "caption=${CAPTION}"
+          send_apk "${STANDALONE_PATH}" "${STANDALONE_SIZE}" "GoTravel Standalone (com.example.gotravel)"
+          send_apk "${TRAVELAPP_PATH}" "${TRAVELAPP_SIZE}" "TravelApp with GoTravel (com.example.travelapp)"
 
       - name: Notify Telegram on build failure
         if: failure()

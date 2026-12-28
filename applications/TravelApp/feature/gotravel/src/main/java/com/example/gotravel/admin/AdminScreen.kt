@@ -83,7 +83,7 @@ import com.example.gotravel.common.GotravelTonalButton
 import com.example.gotravel.common.GotravelTopBar
 import com.example.gotravel.common.LoginRequiredState
 import com.example.gotravel.common.asDateTime
-import com.example.gotravel.common.asMoney
+import com.example.gotravel.common.asRub
 import com.example.gotravel.common.prettyJson
 import com.example.gotravel.common.shortId
 import com.example.network.gotravel.dto.AuthEventDto
@@ -691,7 +691,7 @@ private fun AdminOrderCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = order.totalPrice.asMoney(order.currency),
+                        text = order.totalPrice.asRub(order.currency),
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(top = 2.dp)

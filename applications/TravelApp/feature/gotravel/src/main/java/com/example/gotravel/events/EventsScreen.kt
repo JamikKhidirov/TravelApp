@@ -332,6 +332,7 @@ private fun EventCard(
     }
 }
 
+@Composable
 private fun eventAccent(aggregate: String?): Pair<Color, Color> = when (aggregate?.lowercase()) {
     "destination" -> GotravelAccents.Blue to GotravelAccents.BlueSoft
     "tour" -> GotravelAccents.Violet to GotravelAccents.VioletSoft

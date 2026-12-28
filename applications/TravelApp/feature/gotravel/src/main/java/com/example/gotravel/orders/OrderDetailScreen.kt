@@ -60,7 +60,7 @@ import com.example.gotravel.common.GotravelTonalButton
 import com.example.gotravel.common.GotravelTopBar
 import com.example.gotravel.common.asDate
 import com.example.gotravel.common.asDateTime
-import com.example.gotravel.common.asMoney
+import com.example.gotravel.common.asRub
 import com.example.gotravel.common.shortId
 import com.example.network.gotravel.dto.OrderDto
 import com.example.network.gotravel.dto.PaymentDto
@@ -334,6 +334,7 @@ private fun statusRu(status: String?): String = when (status) {
     else -> status ?: "—"
 }
 
+@Composable
 private fun statusColor(status: String?): Pair<Color, Color> = when (status) {
     "paid" -> GotravelAccents.Green to GotravelAccents.GreenSoft
     "completed" -> GotravelAccents.Blue to GotravelAccents.BlueSoft
@@ -359,7 +360,7 @@ private fun OrderSummaryCard(order: OrderDto) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = order.totalPrice.asMoney(order.currency),
+                        text = order.totalPrice.asRub(order.currency),
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(top = 4.dp)
@@ -413,7 +414,7 @@ private fun PaymentCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = payment.amount.asMoney(payment.currency),
+                        text = payment.amount.asRub(payment.currency),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
