@@ -3,7 +3,6 @@ name: khLink CI/CD - Build & Telegram
 on:
   push:
     branches:
-      - gotravel
       - khlink
   workflow_dispatch:
     inputs:
