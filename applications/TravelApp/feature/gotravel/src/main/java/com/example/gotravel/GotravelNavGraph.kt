@@ -1,27 +1,27 @@
 package com.example.gotravel
 
+import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -60,14 +60,19 @@ import com.example.gotravel.vouchers.VoucherDetailScreen
  *
  * Открывается из отдельной [GotravelActivity]. Внутри живёт собственный
  * NavHost со всеми экранами, нижней навигацией и анимациями переходов:
- *  - переключение разделов нижнего бара — мягкий fade + подъём на пару dp;
- *  - переход вглубь (детали, форма входа) — «пуш» влево с fade;
+ *  - переключение разделов нижнего бара — спокойный crossfade без масштаба;
+ *  - переход вглубь (детали, форма входа) — горизонтальный «пуш» с лёгким fade;
  *  - возврат назад — обратный «поп» вправо;
- *  - нижний бар плавно выезжает/уезжает на экранах без табов.
+ *  - нижний бар плавающий: плавно выезжает/уезжает и не меняет размеры экрана.
+ *
+ * [showClose] = true только для мини-приложения внутри TravelApp: в правом
+ * верхнем углу главной появляется крестик выхода. В отдельном приложении
+ * GoTravel крестик не показывается.
  */
 @Composable
 fun GotravelNavGraph(
     onClose: () -> Unit,
+    showClose: Boolean = true,
     deepLink: GotravelRoute? = null,
     onDeepLinkConsumed: () -> Unit = {}
 ) {
@@ -124,62 +129,29 @@ fun GotravelNavGraph(
     }
 
     CompositionLocalProvider(LocalGotravelChrome provides chrome) {
-        Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
-            // Отступы системных баров обрабатывают сами экраны (TopAppBar / statusBarsPadding),
-            // иначе статус-бар учитывался бы дважды.
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            bottomBar = {
-                AnimatedVisibility(
-                    visible = !hideBottomBar && chrome.isBottomBarVisible,
-                    enter = slideInVertically(
-                        animationSpec = tween(
-                            GotravelMotion.DURATION_MEDIUM,
-                            easing = GotravelMotion.Emphasized
-                        )
-                    ) { it } + fadeIn(tween(GotravelMotion.DURATION_FAST)),
-                    exit = slideOutVertically(
-                        animationSpec = tween(
-                            GotravelMotion.DURATION_MEDIUM,
-                            easing = GotravelMotion.Exit
-                        )
-                    ) { it } + fadeOut(tween(180))
-                ) {
-                    GotravelBottomBar(
-                        currentRoute = selectedRoute,
-                        onSelect = { route ->
-                            if (selectedRoute != route) {
-                                navController.navigate(route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            }
-                        }
-                    )
-                }
-            }
-        ) { padding ->
+        Box(modifier = Modifier.fillMaxSize()) {
             NavHost(
                 navController = navController,
                 startDestination = GotravelRoute.Home,
-                modifier = Modifier.padding(padding),
-                enterTransition = { detailEnterTransition() },
-                exitTransition = { detailExitTransition() },
-                popEnterTransition = { detailPopEnterTransition() },
-                popExitTransition = { detailPopExitTransition() }
+                modifier = Modifier.fillMaxSize(),
+                enterTransition = {
+                    if (isTabSwitch()) tabEnterTransition() else detailEnterTransition()
+                },
+                exitTransition = {
+                    if (isTabSwitch()) tabExitTransition() else detailExitTransition()
+                },
+                popEnterTransition = {
+                    if (isTabSwitch()) tabEnterTransition() else detailPopEnterTransition()
+                },
+                popExitTransition = {
+                    if (isTabSwitch()) tabExitTransition() else detailPopExitTransition()
+                }
             ) {
-                composable<GotravelRoute.Home>(
-                    enterTransition = { tabEnterTransition() },
-                    exitTransition = { tabExitTransition() },
-                    popEnterTransition = { tabEnterTransition() },
-                    popExitTransition = { tabExitTransition() }
-                ) {
+                composable<GotravelRoute.Home> {
                     HomeScreen(
                         navController = navController,
-                        onClose = onClose
+                        onClose = onClose,
+                        showClose = showClose
                     )
                 }
 
@@ -227,12 +199,7 @@ fun GotravelNavGraph(
                     )
                 }
 
-                composable<GotravelRoute.Tours>(
-                    enterTransition = { tabEnterTransition() },
-                    exitTransition = { tabExitTransition() },
-                    popEnterTransition = { tabEnterTransition() },
-                    popExitTransition = { tabExitTransition() }
-                ) { entry ->
+                composable<GotravelRoute.Tours> { entry ->
                     val route = entry.toRoute<GotravelRoute.Tours>()
                     ToursScreen(
                         destinationId = route.destinationId,
@@ -308,12 +275,7 @@ fun GotravelNavGraph(
                     )
                 }
 
-                composable<GotravelRoute.Tickets>(
-                    enterTransition = { tabEnterTransition() },
-                    exitTransition = { tabExitTransition() },
-                    popEnterTransition = { tabEnterTransition() },
-                    popExitTransition = { tabExitTransition() }
-                ) { entry ->
+                composable<GotravelRoute.Tickets> { entry ->
                     val route = entry.toRoute<GotravelRoute.Tickets>()
                     TicketsScreen(
                         initialOrigin = route.origin,
@@ -325,12 +287,7 @@ fun GotravelNavGraph(
                     )
                 }
 
-                composable<GotravelRoute.Cart>(
-                    enterTransition = { tabEnterTransition() },
-                    exitTransition = { tabExitTransition() },
-                    popEnterTransition = { tabEnterTransition() },
-                    popExitTransition = { tabExitTransition() }
-                ) {
+                composable<GotravelRoute.Cart> {
                     CartScreen(
                         onBack = { navController.popBackStack() },
                         onLoginClick = { navController.navigate(GotravelRoute.Auth) },
@@ -363,12 +320,7 @@ fun GotravelNavGraph(
                     )
                 }
 
-                composable<GotravelRoute.Security>(
-                    enterTransition = { tabEnterTransition() },
-                    exitTransition = { tabExitTransition() },
-                    popEnterTransition = { tabEnterTransition() },
-                    popExitTransition = { tabExitTransition() }
-                ) {
+                composable<GotravelRoute.Security> {
                     SecurityScreen(
                         onBack = { navController.popBackStack() },
                         onLoginClick = { navController.navigate(GotravelRoute.Auth) },
@@ -451,120 +403,126 @@ fun GotravelNavGraph(
                     RealtimeScreen(onBack = { navController.popBackStack() })
                 }
             }
+
+            // Плавающая нижняя навигация: лежит поверх NavHost и не меняет
+            // размеры экранов при скрытии/показе, поэтому списки не дёргаются.
+            AnimatedVisibility(
+                visible = !hideBottomBar && chrome.isBottomBarVisible,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = slideInVertically(
+                    animationSpec = tween(
+                        GotravelMotion.DURATION_MEDIUM,
+                        easing = GotravelMotion.Emphasized
+                    )
+                ) { it } + fadeIn(tween(GotravelMotion.DURATION_FAST)),
+                exit = slideOutVertically(
+                    animationSpec = tween(
+                        GotravelMotion.DURATION_MEDIUM,
+                        easing = GotravelMotion.Exit
+                    )
+                ) { it } + fadeOut(tween(180))
+            ) {
+                GotravelBottomBar(
+                    currentRoute = selectedRoute,
+                    onSelect = { route ->
+                        if (selectedRoute == route) {
+                            // Повторный тап по активной вкладке — наверх списка.
+                            chrome.requestScrollToTop()
+                        } else {
+                            navController.navigate(route) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    saveState = true
+                                }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                    }
+                )
+            }
         }
     }
 }
 
-/* ---------- Переходы между разделами нижнего бара: мягкий fade + подъём ---------- */
+/** Переключение между корневыми вкладками нижнего бара (Home/Tours/Tickets/Cart/Security). */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.isTabSwitch(): Boolean =
+    initialState.destination.isTabRoot() && targetState.destination.isTabRoot()
+
+private fun NavDestination.isTabRoot(): Boolean =
+    hasRoute(GotravelRoute.Home::class) ||
+        hasRoute(GotravelRoute.Tours::class) ||
+        hasRoute(GotravelRoute.Tickets::class) ||
+        hasRoute(GotravelRoute.Cart::class) ||
+        hasRoute(GotravelRoute.Security::class)
+
+/* ---------- Переходы между разделами нижнего бара: спокойный crossfade ---------- */
 
 private fun tabEnterTransition(): EnterTransition =
-    fadeIn(
-        animationSpec = tween(
-            durationMillis = GotravelMotion.DURATION_MEDIUM,
-            easing = GotravelMotion.Emphasized
-        )
-    ) + slideInVertically(
-        animationSpec = tween(
-            durationMillis = GotravelMotion.DURATION_SLOW,
-            easing = GotravelMotion.Emphasized
-        ),
-        initialOffsetY = { it / 28 }
-    ) + scaleIn(
-        animationSpec = tween(
-            durationMillis = GotravelMotion.DURATION_SLOW,
-            easing = GotravelMotion.Emphasized
-        ),
-        initialScale = 0.985f
-    )
-
-private fun tabExitTransition(): ExitTransition =
-    fadeOut(
-        animationSpec = tween(
-            durationMillis = GotravelMotion.DURATION_FAST,
-            easing = GotravelMotion.Exit
-        )
-    ) + scaleOut(
-        animationSpec = tween(
-            durationMillis = GotravelMotion.DURATION_MEDIUM,
-            easing = GotravelMotion.Exit
-        ),
-        targetScale = 0.99f
-    )
-
-/* ---------- Переходы «вглубь»: пуш влево и обратный поп вправо ---------- */
-
-private fun detailEnterTransition(): EnterTransition =
-    fadeIn(
-        animationSpec = tween(
-            durationMillis = 260,
-            easing = GotravelMotion.Emphasized
-        )
-    ) + slideInHorizontally(
-        animationSpec = tween(
-            durationMillis = 340,
-            easing = GotravelMotion.Emphasized
-        )
-    ) { it / 5 } + scaleIn(
-        animationSpec = tween(
-            durationMillis = 340,
-            easing = GotravelMotion.Emphasized
-        ),
-        initialScale = 0.94f
-    )
-
-private fun detailExitTransition(): ExitTransition =
-    fadeOut(
-        animationSpec = tween(
-            durationMillis = 200,
-            easing = GotravelMotion.Exit
-        )
-    ) + slideOutHorizontally(
-        animationSpec = tween(
-            durationMillis = 280,
-            easing = GotravelMotion.Exit
-        )
-    ) { -it / 14 } + scaleOut(
-        animationSpec = tween(
-            durationMillis = 280,
-            easing = GotravelMotion.Exit
-        ),
-        targetScale = 0.96f
-    )
-
-private fun detailPopEnterTransition(): EnterTransition =
     fadeIn(
         animationSpec = tween(
             durationMillis = 240,
             easing = GotravelMotion.Emphasized
         )
-    ) + slideInHorizontally(
+    )
+
+private fun tabExitTransition(): ExitTransition =
+    fadeOut(
+        animationSpec = tween(
+            durationMillis = 150,
+            easing = GotravelMotion.Exit
+        )
+    )
+
+/* ---------- Переходы «вглубь»: мягкий горизонтальный пуш и обратный поп ---------- */
+
+private fun detailEnterTransition(): EnterTransition =
+    slideInHorizontally(
         animationSpec = tween(
             durationMillis = 320,
             easing = GotravelMotion.Emphasized
         )
-    ) { -it / 6 } + scaleIn(
+    ) { it } + fadeIn(
+        animationSpec = tween(
+            durationMillis = 240,
+            easing = GotravelMotion.Emphasized
+        )
+    )
+
+private fun detailExitTransition(): ExitTransition =
+    slideOutHorizontally(
         animationSpec = tween(
             durationMillis = 320,
             easing = GotravelMotion.Emphasized
-        ),
-        initialScale = 0.97f
+        )
+    ) { -it / 4 } + fadeOut(
+        animationSpec = tween(
+            durationMillis = 220,
+            easing = GotravelMotion.Exit
+        )
+    )
+
+private fun detailPopEnterTransition(): EnterTransition =
+    slideInHorizontally(
+        animationSpec = tween(
+            durationMillis = 320,
+            easing = GotravelMotion.Emphasized
+        )
+    ) { -it / 4 } + fadeIn(
+        animationSpec = tween(
+            durationMillis = 220,
+            easing = GotravelMotion.Emphasized
+        )
     )
 
 private fun detailPopExitTransition(): ExitTransition =
-    fadeOut(
-        animationSpec = tween(
-            durationMillis = 200,
-            easing = GotravelMotion.Exit
-        )
-    ) + slideOutHorizontally(
+    slideOutHorizontally(
         animationSpec = tween(
             durationMillis = 300,
             easing = GotravelMotion.Exit
         )
-    ) { it / 5 } + scaleOut(
+    ) { it } + fadeOut(
         animationSpec = tween(
-            durationMillis = 300,
+            durationMillis = 220,
             easing = GotravelMotion.Exit
-        ),
-        targetScale = 0.95f
+        )
     )

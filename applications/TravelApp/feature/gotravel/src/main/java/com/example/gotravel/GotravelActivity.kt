@@ -18,12 +18,16 @@ import com.example.gotravel.common.GotravelTheme
 import dagger.hilt.android.AndroidEntryPoint
 
 /**
- * ОТДЕЛЬНАЯ АКТИВИТИ мини-приложения GoTravel.
+ * ОТДЕЛЬНАЯ АКТИВИТИ приложения GoTravel.
  *
- * Доступна из лончера как самостоятельное приложение (своя иконка и splash)
- * и открывается из TravelApp. Внутри — своя тема, свой NavHost и нижняя
- * навигация. Крестик X на главном экране фичи вызывает finish() и возвращает
- * пользователя в основное приложение.
+ * Доступна из лончера как самостоятельное приложение (своя иконка и splash,
+ * applicationId com.example.gotravel) и открывается из TravelApp как
+ * мини-приложение. Внутри — своя тема, свой NavHost и нижняя навигация.
+ *
+ * Крестик X в правом верхнем углу главной показывается только в мини-приложении
+ * (когда activity запущена внутри TravelApp) и вызывает finish(), возвращая
+ * пользователя в основное приложение. В отдельном приложении GoTravel
+ * крестика нет — это полноценное самостоятельное приложение.
  *
  * Ссылки-приглашения (https://gotravel.app/... и gotravel://...) открывают
  * нужный экран: маршрут разбирается из Intent и передаётся в NavGraph.
@@ -32,6 +36,10 @@ import dagger.hilt.android.AndroidEntryPoint
 class GotravelActivity : ComponentActivity() {
 
     private var pendingRoute by mutableStateOf<GotravelRoute?>(null)
+
+    /** Отдельное установленное приложение GoTravel (не мини-апп внутри TravelApp). */
+    private val isStandaloneApp: Boolean
+        get() = packageName == STANDALONE_PACKAGE
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -50,6 +58,7 @@ class GotravelActivity : ComponentActivity() {
                 ) {
                     GotravelNavGraph(
                         onClose = { finish() },
+                        showClose = !isStandaloneApp,
                         deepLink = pendingRoute,
                         onDeepLinkConsumed = { pendingRoute = null }
                     )
@@ -67,5 +76,9 @@ class GotravelActivity : ComponentActivity() {
     private fun parseIncomingRoute(intent: Intent?): GotravelRoute? {
         if (intent == null || intent.action != Intent.ACTION_VIEW) return null
         return GotravelDeepLink.parse(intent.data)
+    }
+
+    private companion object {
+        const val STANDALONE_PACKAGE = "com.example.gotravel"
     }
 }

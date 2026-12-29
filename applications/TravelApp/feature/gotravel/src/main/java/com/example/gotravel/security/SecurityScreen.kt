@@ -61,6 +61,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.gotravel.common.ErrorState
 import com.example.gotravel.common.GotravelAccents
+import com.example.gotravel.common.GotravelBottomBarHeight
 import com.example.gotravel.common.GotravelHideBarsOnScroll
 import com.example.gotravel.common.GotravelListSkeleton
 import com.example.gotravel.common.GotravelOutlineButton
@@ -69,6 +70,7 @@ import com.example.gotravel.common.GotravelTag
 import com.example.gotravel.common.GotravelTextField
 import com.example.gotravel.common.GotravelTonalButton
 import com.example.gotravel.common.GotravelTopBar
+import com.example.gotravel.common.GotravelTabBottomPadding
 import com.example.gotravel.common.IconTile
 import com.example.gotravel.common.LoginRequiredState
 import com.example.gotravel.common.SectionHeader
@@ -128,7 +130,12 @@ fun SecurityScreen(
                 onBack = onBack
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(bottom = GotravelBottomBarHeight)
+            )
+        }
     ) { padding ->
         Box(
             modifier = Modifier
@@ -148,7 +155,12 @@ fun SecurityScreen(
                 else -> LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 4.dp,
+                        bottom = GotravelTabBottomPadding
+                    ),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item {

@@ -79,6 +79,7 @@ import com.example.gotravel.common.GotravelAccents
 import com.example.gotravel.common.GotravelMotion
 import com.example.gotravel.common.GotravelErrorBanner
 import com.example.gotravel.common.GotravelHideBarsOnScroll
+import com.example.gotravel.common.gotravelTabBottomContentPadding
 import com.example.gotravel.common.GotravelPrimaryButton
 import com.example.gotravel.common.GotravelTextField
 import com.example.gotravel.common.SectionHeader
@@ -99,6 +100,7 @@ import com.example.gotravel.components.VoucherPreviewCard
 fun HomeScreen(
     navController: NavHostController,
     onClose: () -> Unit,
+    showClose: Boolean = true,
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -133,15 +135,18 @@ fun HomeScreen(
         }
     }
 
+    val bottomContentPadding = gotravelTabBottomContentPadding()
+
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 28.dp)
+            contentPadding = PaddingValues(bottom = bottomContentPadding)
         ) {
             item(key = "header") {
                 HomeHeader(
                     isAuthorized = uiState.isAuthorized,
+                    showClose = showClose,
                     onClose = onClose,
                     onProfile = openProfile
                 )
@@ -356,6 +361,7 @@ fun HomeScreen(
         ) {
             HomeCompactHeader(
                 isAuthorized = uiState.isAuthorized,
+                showClose = showClose,
                 onClose = onClose,
                 onProfile = openProfile
             )
@@ -366,6 +372,7 @@ fun HomeScreen(
 @Composable
 private fun HomeHeader(
     isAuthorized: Boolean,
+    showClose: Boolean,
     onClose: () -> Unit,
     onProfile: () -> Unit
 ) {
@@ -373,13 +380,13 @@ private fun HomeHeader(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(start = 20.dp, end = 6.dp, top = 10.dp, bottom = 2.dp),
+            .padding(start = 20.dp, end = if (showClose) 6.dp else 16.dp, top = 10.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
                 .size(38.dp)
-                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp)),
+                .background(MaterialTheme.colorScheme.primary, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -433,12 +440,14 @@ private fun HomeHeader(
             }
         }
 
-        IconButton(onClick = onClose) {
-            Icon(
-                imageVector = Icons.Filled.Close,
-                contentDescription = "Закрыть",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        if (showClose) {
+            IconButton(onClick = onClose) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "Закрыть",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -450,6 +459,7 @@ private fun HomeHeader(
 @Composable
 private fun HomeCompactHeader(
     isAuthorized: Boolean,
+    showClose: Boolean,
     onClose: () -> Unit,
     onProfile: () -> Unit
 ) {
@@ -463,13 +473,13 @@ private fun HomeCompactHeader(
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .height(54.dp)
-                .padding(start = 18.dp, end = 6.dp),
+                .padding(start = 18.dp, end = if (showClose) 6.dp else 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
                     .size(30.dp)
-                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(9.dp)),
+                    .background(MaterialTheme.colorScheme.primary, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -514,12 +524,14 @@ private fun HomeCompactHeader(
                     )
                 }
             }
-            IconButton(onClick = onClose) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = "Закрыть",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            if (showClose) {
+                IconButton(onClick = onClose) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "Закрыть",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }

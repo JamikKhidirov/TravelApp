@@ -33,70 +33,80 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.gotravel.GotravelRoute
+import com.example.gotravel.common.GotravelBottomBarHeight
 import com.example.gotravel.common.pressScaleClickable
 
 /**
  * Нижняя навигация мини-приложения: белая панель с тонким разделителем,
  * активный раздел подсвечивается синим и пружинящей пилюлей под иконкой.
  *
- * Разделы: Главная, Туры, Билеты, Корзина, Профиль.
+ * Панель плавающая: она лежит поверх контента и плавно уезжает вниз при
+ * скролле, не меняя размеры экрана. Разделы: Главная, Туры, Билеты,
+ * Корзина, Профиль.
  */
 @Composable
 fun GotravelBottomBar(
     currentRoute: GotravelRoute?,
     onSelect: (GotravelRoute) -> Unit
 ) {
-    val items = listOf(
-        BottomItem(
-            route = GotravelRoute.Home,
-            label = "Главная",
-            icon = Icons.Outlined.Home,
-            selectedIcon = Icons.Filled.Home
-        ),
-        BottomItem(
-            route = GotravelRoute.Tours(),
-            label = "Туры",
-            icon = Icons.Outlined.Luggage,
-            selectedIcon = Icons.Filled.Luggage
-        ),
-        BottomItem(
-            route = GotravelRoute.Tickets(),
-            label = "Билеты",
-            icon = Icons.Outlined.Flight,
-            selectedIcon = Icons.Filled.Flight
-        ),
-        BottomItem(
-            route = GotravelRoute.Cart,
-            label = "Корзина",
-            icon = Icons.Outlined.ShoppingCart,
-            selectedIcon = Icons.Filled.ShoppingCart
-        ),
-        BottomItem(
-            route = GotravelRoute.Security,
-            label = "Профиль",
-            icon = Icons.Outlined.Person,
-            selectedIcon = Icons.Filled.Person
+    val items = remember {
+        listOf(
+            BottomItem(
+                route = GotravelRoute.Home,
+                label = "Главная",
+                icon = Icons.Outlined.Home,
+                selectedIcon = Icons.Filled.Home
+            ),
+            BottomItem(
+                route = GotravelRoute.Tours(),
+                label = "Туры",
+                icon = Icons.Outlined.Luggage,
+                selectedIcon = Icons.Filled.Luggage
+            ),
+            BottomItem(
+                route = GotravelRoute.Tickets(),
+                label = "Билеты",
+                icon = Icons.Outlined.Flight,
+                selectedIcon = Icons.Filled.Flight
+            ),
+            BottomItem(
+                route = GotravelRoute.Cart,
+                label = "Корзина",
+                icon = Icons.Outlined.ShoppingCart,
+                selectedIcon = Icons.Filled.ShoppingCart
+            ),
+            BottomItem(
+                route = GotravelRoute.Security,
+                label = "Профиль",
+                icon = Icons.Outlined.Person,
+                selectedIcon = Icons.Filled.Person
+            )
         )
-    )
+    }
 
     Surface(
+        modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 0.dp
+        shadowElevation = 8.dp
     ) {
         Column(modifier = Modifier.navigationBarsPadding()) {
             HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(62.dp)
+                    .height(GotravelBottomBarHeight)
                     .padding(horizontal = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -146,10 +156,12 @@ private fun BottomBarButton(
     Column(
         modifier = modifier
             .height(56.dp)
+            .semantics { this.selected = selected }
             .pressScaleClickable(
                 onClick = onClick,
                 pressedScale = 0.92f,
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(16.dp),
+                role = Role.Tab
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -163,7 +175,7 @@ private fun BottomBarButton(
         ) {
             Icon(
                 imageVector = if (selected) item.selectedIcon else item.icon,
-                contentDescription = item.label,
+                contentDescription = null,
                 tint = contentColor,
                 modifier = Modifier.size(21.dp)
             )
@@ -183,11 +195,11 @@ private fun BottomBarButton(
 
 private fun isSelected(current: GotravelRoute?, route: GotravelRoute): Boolean =
     when (route) {
-        GotravelRoute.Home -> current is GotravelRoute.Home
-        GotravelRoute.Tours -> current is GotravelRoute.Tours
+        is GotravelRoute.Home -> current is GotravelRoute.Home
+        is GotravelRoute.Tours -> current is GotravelRoute.Tours
         is GotravelRoute.Tickets -> current is GotravelRoute.Tickets
-        GotravelRoute.Cart -> current is GotravelRoute.Cart
-        GotravelRoute.Security -> current is GotravelRoute.Security
+        is GotravelRoute.Cart -> current is GotravelRoute.Cart
+        is GotravelRoute.Security -> current is GotravelRoute.Security
         else -> false
     }
 

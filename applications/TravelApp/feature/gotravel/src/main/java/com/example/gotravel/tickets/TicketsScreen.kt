@@ -57,6 +57,7 @@ import com.example.gotravel.common.GotravelPrimaryButton
 import com.example.gotravel.common.GotravelText
 import com.example.gotravel.common.GotravelTextField
 import com.example.gotravel.common.GotravelTopBar
+import com.example.gotravel.common.GotravelTabBottomPadding
 import com.example.gotravel.common.ShimmerCard
 import com.example.gotravel.components.TicketCard
 import com.example.gotravel.destinations.LoadMoreFooter
@@ -301,7 +302,7 @@ fun TicketsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
+                contentPadding = PaddingValues(top = 4.dp, bottom = GotravelTabBottomPadding),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 when {

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Тёмный фон окна GoTravel, чтобы при запуске не было белой вспышки. -->
+    <!-- Тёмный фон окна и splash-экрана GoTravel, чтобы не было белой вспышки. -->
+    <color name="gotravel_splash_background">#0C111D</color>
     <color name="gotravel_window_background">#0C111D</color>
 </resources>

@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
 /*
@@ -68,7 +69,8 @@ fun Modifier.pressScaleClickable(
     onClick: () -> Unit,
     enabled: Boolean = true,
     pressedScale: Float = 0.97f,
-    shape: Shape? = null
+    shape: Shape? = null,
+    role: Role? = null
 ): Modifier {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -88,6 +90,7 @@ fun Modifier.pressScaleClickable(
         interactionSource = interactionSource,
         indication = ripple(bounded = true),
         enabled = enabled,
+        role = role,
         onClick = onClick
     )
 }

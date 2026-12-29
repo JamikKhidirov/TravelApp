@@ -1,20 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Иконка splash-экрана GoTravel: градиент и тот же самолёт со следом. -->
+<!--
+    Splash-экран GoTravel: круглая градиентная плашка с самолётом и следом.
+    Фон прозрачный, без квадратных краёв — системный splash-экран рисует
+    только круглый значок на однотонном фоне.
+-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
-    android:width="240dp"
-    android:height="240dp"
-    android:viewportWidth="240"
-    android:viewportHeight="240">
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
 
-    <path android:pathData="M0,0h240v240h-240z">
+    <!-- Круглая плашка -->
+    <path android:pathData="M144,144m-94,0a94,94 0,1 1,188 0a94,94 0,1 1,-188 0">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
-                android:startX="0"
-                android:startY="0"
-                android:endX="240"
-                android:endY="240">
+                android:startX="50"
+                android:startY="50"
+                android:endX="238"
+                android:endY="238">
                 <item android:color="#1C7BFF" android:offset="0.0" />
                 <item android:color="#005BFF" android:offset="0.5" />
                 <item android:color="#003CB8" android:offset="1.0" />
@@ -22,9 +27,13 @@
         </aapt:attr>
     </path>
 
+    <!-- Внутренние элементы масштабированы из сетки 108x108 в круг 288x288 -->
     <group
-        android:scaleX="2.2222"
-        android:scaleY="2.2222">
+        android:scaleX="1.8"
+        android:scaleY="1.8"
+        android:translateX="46.8"
+        android:translateY="46.8">
+
         <path
             android:fillColor="#FFFFFF"
             android:fillAlpha="0.10"

@@ -49,6 +49,7 @@
             android:exported="true"
             android:label="@string/gotravel_app_name"
             android:icon="@mipmap/ic_gotravel_launcher"
+            android:roundIcon="@mipmap/ic_gotravel_launcher_round"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Gotravel.Splash">

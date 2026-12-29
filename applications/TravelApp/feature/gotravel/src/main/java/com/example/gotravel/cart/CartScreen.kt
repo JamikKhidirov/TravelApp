@@ -55,6 +55,7 @@ import com.example.gotravel.common.GotravelOutlineButton
 import com.example.gotravel.common.GotravelPrimaryButton
 import com.example.gotravel.common.GotravelTextField
 import com.example.gotravel.common.GotravelTopBar
+import com.example.gotravel.common.GotravelTabBottomPadding
 import com.example.gotravel.common.GotravelText
 import com.example.gotravel.common.LoginRequiredState
 import com.example.gotravel.common.asDate
@@ -127,7 +128,12 @@ fun CartScreen(
                 else -> LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        top = 16.dp,
+                        end = 16.dp,
+                        bottom = GotravelTabBottomPadding
+                    ),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(

@@ -49,6 +49,7 @@ import com.example.gotravel.common.GotravelSearchField
 import com.example.gotravel.common.GotravelText
 import com.example.gotravel.common.GotravelTextField
 import com.example.gotravel.common.GotravelTopBar
+import com.example.gotravel.common.GotravelTabBottomPadding
 import com.example.gotravel.common.SectionHeader
 import com.example.gotravel.common.ShimmerCard
 import com.example.gotravel.components.FeaturedTourCard
@@ -216,7 +217,7 @@ fun ToursScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
+                contentPadding = PaddingValues(top = 4.dp, bottom = GotravelTabBottomPadding),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // Витрина «Рекомендуем» — только на общем списке без поиска и фильтров.
